@@ -8,7 +8,7 @@ set -eu
 cd "$(dirname "$(realpath "$0")")"
 . ./create_env.inc
 
-DEVPLACE="${ROOTDIR:?}/System/Kernel/Devices"
+DEVPLACE="${ROOTDIR:?}/dev"
 BOOTPLACE="${ROOTDIR:?}/System/Kernel/Boot"
 
 gobobsd_assert_in_rootdir "${DEVPLACE}"

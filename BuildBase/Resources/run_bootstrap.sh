@@ -16,9 +16,9 @@ runscripts()
 	local level=$1;
 	if [ ! -e ./done_${level} ]; then
 		for f in ./${level}*.sh; do
-			/System/Links/Executables/sh $f || exit 200
+			/bin/sh $f || exit 200
 		done
-		/System/Links/Executables/touch ./done_${level}
+		/usr/bin/touch ./done_${level}
 	fi
 }
 

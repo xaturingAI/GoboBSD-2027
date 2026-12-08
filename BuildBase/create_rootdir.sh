@@ -1,8 +1,11 @@
 #!/bin/sh
 #
-# Build the GoboBSD tree in ${ROOTDIR:?} from the base system in ${DESTDIR:?}.
-# NOTE: the file lists below are FreeBSD 7 / gcc-era and will abort (set -e)
-# against a 15.x base until Phase 1 updates them.
+# Build the GoboBSD tree in ${ROOTDIR} from the FreeBSD base in ${DESTDIR}.
+#
+# Layout follows current GoboLinux (Scripts bin/GoboPath, Compile.conf):
+#   /Programs /Users /System/{Settings,Tasks,Environment,Kernel/Boot}
+#   /Data/{Compile,Variable} /Mount, and /usr/{bin,lib,include,share} as the
+#   symlink index. Legacy paths (/bin /lib /etc /var /tmp /boot ...) are links.
 set -eu
 
 cd "$(dirname "$(realpath "$0")")"
@@ -17,87 +20,44 @@ if [ -e "${ROOTDIR:?}" ]; then
 fi
 
 mkdir ${ROOTDIR:?}
-mkdir ${ROOTDIR:?}/Files
-mkdir ${ROOTDIR:?}/Files/Compile
-mkdir ${ROOTDIR:?}/Files/Compile/Archives
-mkdir ${ROOTDIR:?}/Files/Compile/Sources
-mkdir ${ROOTDIR:?}/Files/Compile/Recipes
-mkdir ${ROOTDIR:?}/Mounts
-mkdir ${ROOTDIR:?}/Mounts/CD-ROM
-mkdir ${ROOTDIR:?}/Mounts/Floppy
-mkdir ${ROOTDIR:?}/Mounts/Media
-mkdir ${ROOTDIR:?}/Programs
-mkdir ${ROOTDIR:?}/System
-mkdir ${ROOTDIR:?}/System/Kernel
-mkdir ${ROOTDIR:?}/System/Kernel/Boot
-mkdir ${ROOTDIR:?}/System/Kernel/Devices
-mkdir ${ROOTDIR:?}/System/Kernel/Status
-mkdir ${ROOTDIR:?}/System/Links
-mkdir ${ROOTDIR:?}/System/Links/Environment
-mkdir ${ROOTDIR:?}/System/Links/Executables
-mkdir ${ROOTDIR:?}/System/Links/Headers
-mkdir ${ROOTDIR:?}/System/Links/Libraries
-mkdir ${ROOTDIR:?}/System/Links/Manuals
-mkdir ${ROOTDIR:?}/System/Links/Manuals/man0
-mkdir ${ROOTDIR:?}/System/Links/Manuals/man1
-mkdir ${ROOTDIR:?}/System/Links/Manuals/man2
-mkdir ${ROOTDIR:?}/System/Links/Manuals/man3
-mkdir ${ROOTDIR:?}/System/Links/Manuals/man4
-mkdir ${ROOTDIR:?}/System/Links/Manuals/man5
-mkdir ${ROOTDIR:?}/System/Links/Manuals/man6
-mkdir ${ROOTDIR:?}/System/Links/Manuals/man7
-mkdir ${ROOTDIR:?}/System/Links/Manuals/man8
-mkdir ${ROOTDIR:?}/System/Links/Shared
-mkdir ${ROOTDIR:?}/System/Links/Tasks
-mkdir ${ROOTDIR:?}/System/Settings
-mkdir ${ROOTDIR:?}/System/Variable
+for d in \
+  Programs Users Users/root Mount Mount/CD-ROM Mount/Media \
+  Data Data/Compile Data/Compile/Archives Data/Compile/Sources Data/Compile/Recipes \
+  Data/Variable Data/Variable/backups Data/Variable/crash Data/Variable/db \
+  Data/Variable/db/entropy Data/Variable/empty Data/Variable/lib Data/Variable/log \
+  Data/Variable/mail Data/Variable/run Data/Variable/spool Data/Variable/tmp \
+  System System/Settings System/Tasks System/Environment System/Kernel System/Kernel/Boot \
+  usr usr/bin usr/lib usr/include usr/share usr/share/man usr/share/mk usr/share/misc \
+  dev proc
+do
+  mkdir ${ROOTDIR:?}/${d}
+done
+for n in 1 2 3 4 5 6 7 8 9; do
+  mkdir ${ROOTDIR:?}/usr/share/man/man${n}
+done
 
-# TODO: look into programs that store stuff here
-mkdir ${ROOTDIR:?}/System/Variable/backups
+chmod 555 ${ROOTDIR:?}/Data/Variable/empty
+chmod 1777 ${ROOTDIR:?}/Data/Variable/tmp
+# nvi keeps recovery files in /var/tmp/vi.recover
+mkdir ${ROOTDIR:?}/Data/Variable/tmp/vi.recover
+chmod 1777 ${ROOTDIR:?}/Data/Variable/tmp/vi.recover
 
-# TODO: look into utils dumpon, savecore
-mkdir ${ROOTDIR:?}/System/Variable/crash
-
-mkdir ${ROOTDIR:?}/System/Variable/db
-
-# TODO: look into start script that saves entropy
-mkdir ${ROOTDIR:?}/System/Variable/db/entropy
-
-mkdir ${ROOTDIR:?}/System/Variable/empty
-mkdir ${ROOTDIR:?}/System/Variable/lib
-mkdir ${ROOTDIR:?}/System/Variable/log
-mkdir ${ROOTDIR:?}/System/Variable/mail
-mkdir ${ROOTDIR:?}/System/Variable/run
-mkdir ${ROOTDIR:?}/System/Variable/spool
-mkdir ${ROOTDIR:?}/System/Variable/tmp
-mkdir ${ROOTDIR:?}/usr
-mkdir ${ROOTDIR:?}/Users
-mkdir ${ROOTDIR:?}/Users/root
-
-chmod 555 ${ROOTDIR:?}/System/Variable/empty
-chmod 1777 ${ROOTDIR:?}/System/Variable/tmp
-
-ln -s System/Links/Executables ${ROOTDIR:?}/sbin
-ln -s System/Links/Executables ${ROOTDIR:?}/bin
-ln -s System/Links/Libraries ${ROOTDIR:?}/lib
-ln -s System/Links/Libraries ${ROOTDIR:?}/libexec
-ln -s . ${ROOTDIR:?}/usr/X11R6
-ln -s ../System/Links/Executables ${ROOTDIR:?}/usr/bin
-ln -s ../System/Links/Headers ${ROOTDIR:?}/usr/include
-ln -s ../System/Links/Libraries ${ROOTDIR:?}/usr/lib
-ln -s ../System/Links/Libraries ${ROOTDIR:?}/usr/libexec
+# Legacy paths. All relative, so they never point into the host from outside
+# the chroot. /libexec must resolve for the run-time linker /libexec/ld-elf.so.1.
+ln -s usr/bin ${ROOTDIR:?}/bin
+ln -s usr/bin ${ROOTDIR:?}/sbin
+ln -s usr/lib ${ROOTDIR:?}/lib
+ln -s usr/lib ${ROOTDIR:?}/libexec
+ln -s bin ${ROOTDIR:?}/usr/sbin
+ln -s lib ${ROOTDIR:?}/usr/libexec
 ln -s . ${ROOTDIR:?}/usr/local
-ln -s ../System/Links/Manuals ${ROOTDIR:?}/usr/man
-ln -s ../System/Links/Executables ${ROOTDIR:?}/usr/sbin
-ln -s ../System/Links/Shared ${ROOTDIR:?}/usr/share
-ln -s /Files/Compile/Sources ${ROOTDIR:?}/usr/src
-
+ln -s . ${ROOTDIR:?}/usr/X11R6
+ln -s share/man ${ROOTDIR:?}/usr/man
+ln -s ../Data/Compile/Sources ${ROOTDIR:?}/usr/src
 ln -s System/Kernel/Boot ${ROOTDIR:?}/boot
-ln -s System/Kernel/Devices ${ROOTDIR:?}/dev
-ln -s System/Kernel/Status ${ROOTDIR:?}/proc
 ln -s System/Settings ${ROOTDIR:?}/etc
-ln -s System/Variable ${ROOTDIR:?}/var
-ln -s System/Variable/tmp ${ROOTDIR:?}/tmp
+ln -s Data/Variable ${ROOTDIR:?}/var
+ln -s Data/Variable/tmp ${ROOTDIR:?}/tmp
 
 mkdir ${BASEDIR:?}
 mkdir ${BASEDIR:?}/${BSDREL}
@@ -123,72 +83,209 @@ mkdir ${TOOLDIR:?}/${BSDREL}/Shared/misc
 
 chown -R 0:0 ${ROOTDIR:?}
 
-DYNLINKER='ld-elf.so*'
-DYNLINKER="$(cd ${DESTDIR:?}/libexec; echo ${DYNLINKER})"
-tar -cf - -C ${DESTDIR:?}/libexec ${DYNLINKER} | tar -xpf - -C ${BASEDIR:?}/${BSDREL}/libexec
+BASEBIN=${BASEDIR:?}/${BSDREL}/bin
+BASELIB=${BASEDIR:?}/${BSDREL}/lib
+TOOLBIN=${TOOLDIR:?}/${BSDREL}/bin
+TOOLLIB=${TOOLDIR:?}/${BSDREL}/lib
 
-# This is probably overkill (we only want libc and some other stuff...)
+# NOTE: the helpers below print lists and are used as VAR=$(helper ...).
+# Always assign first and use the variable afterwards: a failure inside
+# $(...) only aborts the script (set -e) in a plain assignment, not inside a
+# pipeline or a command's arguments.
+
+# Expand the glob patterns $2... inside directory $1 and print the matching
+# names. Fails if a pattern matches nothing, so a list that is stale for this
+# release fails loudly instead of silently producing a broken tree.
+expand_in() {
+  _dir=$1; shift
+  _all=""
+  for _pat in "$@"; do
+    _hits=$(cd "${_dir}" && for _m in ${_pat}; do if [ -e "${_m}" ] || [ -L "${_m}" ]; then echo "${_m}"; fi; done)
+    if [ -z "${_hits}" ]; then
+      echo "FATAL: '${_pat}' matches nothing in ${_dir}" >&2
+      return 1
+    fi
+    _all="${_all} ${_hits}"
+  done
+  echo ${_all}
+}
+
+# Print the names $2... plus, for each that is a symlink in directory $1 to a
+# file in that same directory (libdl.so -> libdl.so.1), the link target.
+with_link_targets() {
+  _dir=$1; shift
+  for _n in "$@"; do
+    echo "${_n}"
+    if [ -L "${_dir}/${_n}" ]; then
+      _t=$(readlink "${_dir}/${_n}")
+      case "${_t}" in */*) ;; *) echo "${_t}" ;; esac
+    fi
+  done
+}
+
+# Print the unique words of $@, one per line.
+uniq_words() {
+  printf '%s\n' "$@" | sort -u
+}
+
+# Print the names from $2... that do NOT exist in directory $1.
+not_in() {
+  _dir=$1; shift
+  for _n in "$@"; do
+    if [ -e "${_dir}/${_n}" ] || [ -L "${_dir}/${_n}" ]; then
+      echo "note: ${_n} already in ${_dir}, skipping" >&2
+    else
+      echo "${_n}"
+    fi
+  done
+}
+
+# Print the sonames from ${DESTDIR}/usr/lib that the ELF files $@ need,
+# directly or indirectly. Everything in ${DESTDIR}/lib is copied anyway.
+usrlib_closure() {
+  _todo="$*"
+  _seen=" "
+  while [ -n "${_todo}" ]; do
+    _next=""
+    for _f in ${_todo}; do
+      for _n in $(readelf -d "${_f}" 2>/dev/null | awk '/\(NEEDED\)/ { gsub(/[][]/, "", $NF); print $NF }'); do
+        case "${_seen}" in *" ${_n} "*) continue ;; esac
+        _seen="${_seen}${_n} "
+        if [ -e "${DESTDIR:?}/lib/${_n}" ]; then
+          _next="${_next} ${DESTDIR}/lib/${_n}"
+        elif [ -e "${DESTDIR:?}/usr/lib/${_n}" ]; then
+          _next="${_next} ${DESTDIR}/usr/lib/${_n}"
+          echo "${_n}"
+        else
+          echo "FATAL: ${_f} needs ${_n}, not found in ${DESTDIR}/lib or /usr/lib" >&2
+          return 1
+        fi
+      done
+    done
+    _todo=${_next}
+  done
+}
+
+# Run-time linker (/libexec/ld-elf.so.1 inside the tree via the /usr/lib index)
+DYNLINKER=$(expand_in ${DESTDIR:?}/libexec 'ld-elf*.so.*')
+tar -cf - -C ${DESTDIR:?}/libexec ${DYNLINKER} \
+  | tar -xpf - -C ${BASEDIR:?}/${BSDREL}/libexec
+
+# All system headers, including libc++ (include/c++/v1)
 tar -cf - -C ${DESTDIR:?}/usr include/ | tar -xpf - -C ${BASEDIR:?}/${BSDREL}
 
-# Stuff needed to build programs
-BUILDPROGS="cc gcc as ld ar ranlib nm size strip CC c++ g++ cpp"
-BUILDLIBEXEC="cc1 cc1plus"
-BUILDLIBS='*.o libstdc++* libc.* libc_* libgcc* libpthread* libthr.so libm.so libcrypt.so'
-BUILDLIBS=$(cd ${DESTDIR:?}/usr/lib; echo ${BUILDLIBS})
+# Toolchain: clang/lld/llvm binutils. Most names are hardlinks to one binary
+# that picks its behaviour from argv[0]; they stay hardlinks within one tar stream.
+BUILDPROGS="cc c++ cpp CC c89 c99 clang clang++ clang-cpp ld ld.lld
+  ar ranlib nm size strip objcopy objdump readelf addr2line strings
+  llvm-ar llvm-ranlib llvm-nm llvm-size llvm-strip llvm-objcopy llvm-objdump
+  llvm-readelf llvm-addr2line llvm-strings"
+# Link-time files: crt*.o, libc.so/libc++.so linker scripts, compiler runtime
+# (libgcc.a -> libcompiler_rt.a), and dev symlinks for common libraries.
+BUILDLIBS='*.o libc.so libc.a libc_nonshared.a libc++.so libc++.a libcxxrt.so libcxxrt.a
+  libgcc.a libgcc_eh.a libgcc_s.so libcompiler_rt.a libssp.so libssp_nonshared.a
+  libm.so libm.a libthr.so libthr.a libpthread.so libpthread.a libcrypt.so libdl.so
+  libz.so libexecinfo.so libutil.so libelf.so libmd.so
+  libncursesw.so libtinfow.so'
 
-# User management
+# User management (su needs PAM modules from usr/lib and etc/pam.d)
 USERMANAGEMENTBINPROGS="cap_mkdb users w whoami id who su groups"
+
+# Editors: nvi (vi/ex/view) and ee. They use termcap.db from Shared/misc.
+EDITORPROGS="vi ex view nvi nex nview ee edit ree"
 USERMANAGEMENTSBINPROGS="pw pwd_mkdb"
-USERMANAGEMENTLIBS='libpam* libutil* libbsm*'
-USERMANAGEMENTLIBS=$(cd ${DESTDIR:?}/usr/lib; echo ${USERMANAGEMENTLIBS})
+USERMANAGEMENTLIBS='libpam.so* pam_*.so* libbsm.so*'
 
-# Basic tools
-TOOLBINPROGS="ipcs ipcrm uname make ldd uptime"
+# Basic tools. BSD make is installed as bmake with make -> bmake, so the
+# bootstrap's GNU make can take over the 'make' name later.
+TOOLBINPROGS="ipcs ipcrm uname bmake ldd uptime"
 TOOLSBINPROGS=""
-TOOLLIBS=""
 
-# Useful (temporary) tools
-TMPTOOLBINPROGS="false true tar bsdtar bzip2 bunzip2 gzip gunzip gzcat patch find sort wc uniq install printf tr awk touch sed byacc yacc grep egrep fgrep cmp diff file less more"
+# Useful (temporary) tools, replaced by GNU versions during the bootstrap.
+# configure scripts need head/tail/basename/... before coreutils is built.
+TMPTOOLBINPROGS="false true tar bsdtar bzip2 bunzip2 bzcat gzip gunzip gzcat zcat
+  xz unxz xzcat lzma unlzma lzcat zstd unzstd zstdcat
+  patch find sort wc uniq install printf tr awk touch sed byacc yacc lex flex m4
+  grep egrep fgrep cmp diff file less more
+  head tail basename dirname env cut xargs mktemp stat readlink tee od hd hexdump
+  join comm paste which getconf fetch"
 TMPTOOLSBINPROGS="chown"
-TMPTOOLLIBS='libbz2* libarchive* libgnuregex* libmagic*'
-TMPTOOLLIBS=$(cd ${DESTDIR:?}/usr/lib; echo ${TMPTOOLLIBS})
 
-# Files from /bin ('.' means everything)
-BINPROGS="."
-
-# Files from /sbin ('.' means everything)
-SBINPROGS="."
-
-tar -cf - -C ${DESTDIR:?}/usr/libexec ${BUILDLIBEXEC} \
-  -C ${DESTDIR:?}/usr/lib \
-  ${BUILDLIBS} \
-  ${USERMANAGEMENTLIBS} \
-  ${TOOLLIBS} \
-  -C ${DESTDIR:?}/lib . \
-  | tar -xpf - -C ${BASEDIR:?}/${BSDREL}/lib
-
+# Base: /bin, /sbin and the selected usr/bin, usr/sbin programs
 tar -cf - -C ${DESTDIR:?}/usr/bin \
   ${BUILDPROGS} \
   ${USERMANAGEMENTBINPROGS} \
+  ${EDITORPROGS} \
   ${TOOLBINPROGS} \
   -C ${DESTDIR:?}/usr/sbin \
   ${USERMANAGEMENTSBINPROGS} \
   ${TOOLSBINPROGS} \
-  -C ${DESTDIR:?}/bin ${BINPROGS} \
-  -C ${DESTDIR:?}/sbin ${SBINPROGS} \
-  | tar -xpf - -C ${BASEDIR:?}/${BSDREL}/bin
+  -C ${DESTDIR:?}/bin . \
+  -C ${DESTDIR:?}/sbin . \
+  | tar -xpf - -C ${BASEBIN}
+ln -s bmake ${BASEBIN}/make
 
-mv ${BASEDIR:?}/${BSDREL}/bin/make ${BASEDIR:?}/${BSDREL}/bin/fmake
-ln -s fmake ${BASEDIR:?}/${BSDREL}/bin/make
+# /sbin/nologin is a link to ../usr/sbin/nologin, which would dangle in the
+# flat bin dir: replace it with the real program.
+rm ${BASEBIN}/nologin
+tar -cf - -C ${DESTDIR:?}/usr/sbin nologin | tar -xpf - -C ${BASEBIN}
 
-tar -cf - -C ${DESTDIR:?}/usr/bin ${TMPTOOLBINPROGS} \
-  -C ${DESTDIR:?}/usr/sbin ${TMPTOOLSBINPROGS} \
-  | tar -xpf - -C ${TOOLDIR:?}/${BSDREL}/bin
+# TemporaryTools: whatever the base does not already provide
+# (a name in both would make dirlink fail on the duplicate symlink)
+TMPBIN=$(not_in ${BASEBIN} ${TMPTOOLBINPROGS})
+TMPSBIN=$(not_in ${BASEBIN} ${TMPTOOLSBINPROGS})
+tar -cf - -C ${DESTDIR:?}/usr/bin ${TMPBIN} \
+  -C ${DESTDIR:?}/usr/sbin ${TMPSBIN} \
+  | tar -xpf - -C ${TOOLBIN}
 
-tar -cf - -C ${DESTDIR:?}/usr/lib ${TMPTOOLLIBS} \
-  | tar -xpf - -C ${TOOLDIR:?}/${BSDREL}/lib
+# Base libraries: all of /lib, the build/user-management lists, everything
+# from usr/lib that those and the base programs need at run time, and clang's resource dir
+# (headers + runtime, found relative to the clang binary as ../lib/clang/<ver>).
+BASEFILES=$(find ${BASEBIN} -type f)
+LISTED=$(expand_in ${DESTDIR:?}/usr/lib ${BUILDLIBS} ${USERMANAGEMENTLIBS})
+LISTED=$(with_link_targets ${DESTDIR:?}/usr/lib ${LISTED})
+# Closure over the programs, all of /lib and the listed usr/lib files
+# (e.g. PAM modules need libkrb5/libypclnt, /lib/libdtrace needs libproc).
+LISTEDFILES=$(for _n in ${LISTED}; do echo ${DESTDIR:?}/usr/lib/${_n}; done)
+LIBFILES=$(find ${DESTDIR:?}/lib -type f)
+NEEDED=$(usrlib_closure ${BASEFILES} ${LIBFILES} ${LISTEDFILES})
+BASEUSRLIBS=$(uniq_words ${LISTED} ${NEEDED})
+tar -cf - -C ${DESTDIR:?}/usr/lib ${BASEUSRLIBS} clang \
+  -C ${DESTDIR:?}/lib . \
+  | tar -xpf - -C ${BASELIB}
+
+# TemporaryTools libraries: what the temporary programs need beyond the base
+TOOLFILES=$(find ${TOOLBIN} -type f)
+TMPLIBS=$(usrlib_closure ${TOOLFILES})
+TMPLIBS=$(not_in ${BASELIB} ${TMPLIBS})
+if [ -n "${TMPLIBS}" ]; then
+  tar -cf - -C ${DESTDIR:?}/usr/lib ${TMPLIBS} | tar -xpf - -C ${TOOLLIB}
+fi
+
+# usr/lib dev links point at ../../lib/<name>. lib and usr/lib are merged in
+# the Gobo layout, so make such links point at the file in the same directory.
+for _d in ${BASELIB} ${TOOLLIB}; do
+  for _l in $(find ${_d} -maxdepth 1 -type l); do
+    _t=$(readlink ${_l})
+    case "${_t}" in
+      */*)
+        if [ -e "${_d}/${_t##*/}" ]; then
+          ln -sf "${_t##*/}" ${_l}
+        fi
+        ;;
+    esac
+  done
+done
+# Any dangling link left in bin/lib is a bug in the lists above.
+_dangling=$(find ${BASEBIN} ${BASELIB} ${TOOLBIN} ${TOOLLIB} -type l ! -exec test -e {} \; -print)
+if [ -n "${_dangling}" ]; then
+  echo "FATAL: dangling symlinks:" >&2
+  echo "${_dangling}" >&2
+  exit 1
+fi
 
 cat > ${BASEDIR:?}/${BSDREL}/Resources/Defaults/Settings/shells << "EOF"
+/bin/sh
 /bin/bash
 /bin/zsh
 /bin/csh
@@ -273,20 +370,25 @@ dirlink()
     return 1
   fi
 
+  # Relative targets (usr/bin -> ../../Programs/...): links created from
+  # the host must never point at host paths like /Programs.
+  local up
+  up=$(echo "${todir}" | sed 's|[^/][^/]*|..|g')
+
   echo Linking ${fromdir} to ${todir}
   for f in ${ROOTDIR:?}/${fromdir}/*; do
-    ln -s /${fromdir}/$(basename $f) ${ROOTDIR:?}/${todir}
+    ln -s ${up}/${fromdir}/$(basename $f) ${ROOTDIR:?}/${todir}
   done
 }
 
-dirlink ${BASE}/${BSDREL}/bin System/Links/Executables
-dirlink ${TOOL}/${BSDREL}/bin System/Links/Executables
+dirlink ${BASE}/${BSDREL}/bin usr/bin
+dirlink ${TOOL}/${BSDREL}/bin usr/bin
 
-dirlink ${BASE}/${BSDREL}/lib System/Links/Libraries
-dirlink ${TOOL}/${BSDREL}/lib System/Links/Libraries
-dirlink ${BASE}/${BSDREL}/libexec System/Links/Libraries
+dirlink ${BASE}/${BSDREL}/lib usr/lib
+dirlink ${TOOL}/${BSDREL}/lib usr/lib
+dirlink ${BASE}/${BSDREL}/libexec usr/lib
 
-dirlink ${BASE}/${BSDREL}/include System/Links/Headers
+dirlink ${BASE}/${BSDREL}/include usr/include
 
 dirlink ${BASE}/Settings System/Settings
 
@@ -294,7 +396,7 @@ tar -cf - -C ${DESTDIR:?}/boot ./boot ./mbr | tar -xpf - -C ${ROOTDIR:?}/boot/
 
 # Add termcap for Ncurses and magic files for file
 
-MISCFILES='termcap'
+MISCFILES='termcap termcap.db'
 MISCFILES=$(cd ${DESTDIR:?}/usr/share/misc; echo ${MISCFILES})
 tar -cf - -C ${DESTDIR:?}/usr/share/misc ${MISCFILES} | tar -xpf - -C ${BASEDIR:?}/${BSDREL}/Shared/misc
 
@@ -306,19 +408,17 @@ tar -cf - -C ${DESTDIR:?}/usr/share/misc ${MISCFILES} | tar -xpf - -C ${TOOLDIR:
 tar -cf - -C ${DESTDIR:?}/usr/share/mk . | tar -xpf - -C ${BASEDIR:?}/${BSDREL}/Shared/mk
 
 # Shared/mk links
-mkdir ${ROOTDIR:?}/System/Links/Shared/mk
-dirlink ${BASE}/${BSDREL}/Shared/mk System/Links/Shared/mk
+dirlink ${BASE}/${BSDREL}/Shared/mk usr/share/mk
 
 # Shared/misc links
-mkdir ${ROOTDIR:?}/System/Links/Shared/misc
-dirlink ${BASE}/${BSDREL}/Shared/misc System/Links/Shared/misc
-dirlink ${TOOL}/${BSDREL}/Shared/misc System/Links/Shared/misc
+dirlink ${BASE}/${BSDREL}/Shared/misc usr/share/misc
+dirlink ${TOOL}/${BSDREL}/Shared/misc usr/share/misc
 
 # Add system's default user/group files
-tar -cf - -C ${DESTDIR:?}/etc ./master.passwd ./passwd ./group ./spwd.db ./pwd.db ./login.conf | tar -xpf - -C ${ROOTDIR:?}/etc
+tar -cf - -C ${DESTDIR:?}/etc ./master.passwd ./passwd ./group ./spwd.db ./pwd.db ./login.conf ./pam.d | tar -xpf - -C ${ROOTDIR:?}/etc
 
 # Need to add this symlink temporarily, until superuser has changed the homedirectory
-ln -s /Users/root ${ROOTDIR:?}
+ln -s Users/root ${ROOTDIR:?}/root
 
 # Copy /etc/resolv.conf from main system
 cp /etc/resolv.conf ${ROOTDIR:?}/etc
@@ -329,13 +429,13 @@ VERSION="0.1r1"
 trap : 2
 trap "echo 'Boot Interrupted'" 3
 export PATH=/bin
-export TERM=cons25
-#mdmfs -s 512k md /System/Variable
-#mkdir /System/Variable/db/freebsd-update
-#mkdir /System/Variable/db/ipf
-#mkdir /System/Variable/db/pkg
-#mkdir /System/Variable/db/ports
-#mkdir /System/Variable/db/portsnap
+export TERM=xterm
+#mdmfs -s 512k md /Data/Variable
+#mkdir /Data/Variable/db/freebsd-update
+#mkdir /Data/Variable/db/ipf
+#mkdir /Data/Variable/db/pkg
+#mkdir /Data/Variable/db/ports
+#mkdir /Data/Variable/db/portsnap
 mount -o rw /dev/md0 /
 
 /bin/sh
@@ -344,14 +444,16 @@ EOFRC
 
 echo "014.01" > ${ROOTDIR:?}/System/Settings/GoboLinuxVersion
 
-# Run get_resources.sh (should be a no-op if all sources are
-# already there)
-./get_resources.sh || exit 1
-
 mkdir ${ROOTDIR:?}/Users/root/bootstrap
 tar -cf - -C ./Resources . | tar -xpf - -C ${ROOTDIR:?}/Users/root/bootstrap
 chmod u+x ${ROOTDIR:?}/Users/root/bootstrap/run_bootstrap.sh
 
-tar -cf - -C "${SOURCESDIR:?}" . | tar -xpf - -C ${ROOTDIR:?}/Files/Compile/Archives
+# Bootstrap sources are fetched separately by ./get_resources.sh (as a normal
+# user, before running this script as root).
+if [ -d "${SOURCESDIR:?}" ]; then
+  tar -cf - -C "${SOURCESDIR:?}" . | tar -xpf - -C ${ROOTDIR:?}/Data/Compile/Archives
+else
+  echo "WARNING: ${SOURCESDIR} missing; run ./get_resources.sh and copy the sources into Data/Compile/Archives" >&2
+fi
 
 exit 0

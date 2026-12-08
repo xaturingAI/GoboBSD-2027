@@ -1,0 +1,36 @@
+# Bootstrap sources, in build order.
+#
+# Shared by BuildBase/get_resources.sh (fetches on the host into
+# work/distfiles/sources) and bootstrap_build.sh (builds inside the chroot).
+#
+# Format: <name> <verify> <url>
+#   name    key used by bootstrap_build.sh
+#   verify  how the pin in sources.sha256 was established by
+#           `get_resources.sh --update-pins`:
+#             gnu   GPG signature (<url>.sig) checked against the GNU keyring
+#                   (so the ftpmirror.gnu.org redirector is safe to use)
+#             perl  CPAN's published <url>.sha256.txt
+#             tofu  none published in a form we check; trusted on first fetch (https)
+#   url     archive; its basename minus .tar.* is the source directory
+#
+# Versions checked against upstream on 2026-12-08. Not built from these
+# (the FreeBSD 15.1 base already provides them): OpenSSL, zlib, xz/lzma,
+# bzip2, ncurses, libedit.
+make      gnu   https://ftpmirror.gnu.org/gnu/make/make-4.4.1.tar.gz
+sed       gnu   https://ftpmirror.gnu.org/gnu/sed/sed-4.10.tar.xz
+coreutils gnu   https://ftpmirror.gnu.org/gnu/coreutils/coreutils-9.12.tar.xz
+findutils gnu   https://ftpmirror.gnu.org/gnu/findutils/findutils-4.11.0.tar.xz
+diffutils gnu   https://ftpmirror.gnu.org/gnu/diffutils/diffutils-3.12.tar.xz
+gawk      gnu   https://ftpmirror.gnu.org/gnu/gawk/gawk-5.4.2.tar.xz
+pcre2     tofu  https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.49/pcre2-10.49.tar.bz2
+grep      gnu   https://ftpmirror.gnu.org/gnu/grep/grep-3.12.tar.xz
+m4        gnu   https://ftpmirror.gnu.org/gnu/m4/m4-1.4.21.tar.xz
+perl      perl  https://www.cpan.org/src/5.0/perl-5.44.0.tar.xz
+autoconf  gnu   https://ftpmirror.gnu.org/gnu/autoconf/autoconf-2.73.tar.xz
+automake  gnu   https://ftpmirror.gnu.org/gnu/automake/automake-1.20.tar.xz
+libtool   gnu   https://ftpmirror.gnu.org/gnu/libtool/libtool-2.6.2.tar.xz
+bash      gnu   https://ftpmirror.gnu.org/gnu/bash/bash-5.3.tar.gz
+wget      gnu   https://ftpmirror.gnu.org/gnu/wget/wget-1.25.0.tar.gz
+sudo      tofu  https://www.sudo.ws/dist/sudo-1.9.17p2.tar.gz
+libffi    tofu  https://github.com/libffi/libffi/releases/download/v3.8.3/libffi-3.8.3.tar.gz
+python    tofu  https://www.python.org/ftp/python/3.15.2/Python-3.15.2.tar.xz
