@@ -1,17 +1,18 @@
 #!/bin/sh
+#
+# Fetch bootstrap source tarballs into ${SOURCESDIR} (work/distfiles/sources).
+# NOTE: versions and URLs are from 2008 and mostly dead; Phase 1 updates them.
+set -eu
 
-cd $(dirname $(which $0))
+cd "$(dirname "$(realpath "$0")")"
 SCRIPTDIR=$(pwd)
 
-. create_env.inc
+. ./create_env.inc
 
 ftpGnu=ftp://ftp.gnu.org/gnu
 
-if [ ! -d ./Sources ]; then
-  mkdir ./Sources || exit 1
-fi
-
-cd ./Sources
+mkdir -p "${SOURCESDIR:?}"
+cd "${SOURCESDIR:?}"
 
 BASEURL="$ftpGnu/bash/"
 PKG="bash-3.2.tar.gz"
