@@ -34,3 +34,4 @@ wget      gnu   https://ftpmirror.gnu.org/gnu/wget/wget-1.25.0.tar.gz
 sudo      tofu  https://www.sudo.ws/dist/sudo-1.9.17p2.tar.gz
 libffi    tofu  https://github.com/libffi/libffi/releases/download/v3.8.3/libffi-3.8.3.tar.gz
 python    tofu  https://www.python.org/ftp/python/3.15.2/Python-3.15.2.tar.xz
+help2man  gnu   https://ftpmirror.gnu.org/gnu/help2man/help2man-1.49.3.tar.xz

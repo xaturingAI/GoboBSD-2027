@@ -18,15 +18,15 @@ T=${WORK:?}/test
 SETS=${DISTDIR:?}/${RELEASE}
 [ -f "${SETS}/base.txz" ] || { echo "run ./create_scratch.sh fetch first" >&2; exit 1; }
 
-if [ ! -f "${T}/destdir/.extracted-v2" ]; then
+if [ ! -f "${T}/destdir/.extracted-v5" ]; then
 	rm -rf -- "${T:?}/destdir"
 	mkdir -p "${T}/destdir"
 	tar -xf "${SETS}/base.txz" -C "${T}/destdir" \
 		--exclude './usr/lib/debug' --exclude './usr/tests' --exclude './usr/lib32' \
 		./bin ./sbin ./lib ./libexec ./usr/bin ./usr/sbin ./usr/lib \
 		./usr/libexec ./usr/include ./etc ./boot/boot ./boot/mbr \
-		./usr/share/misc ./usr/share/mk
-	touch "${T}/destdir/.extracted-v2"
+		./usr/share/misc ./usr/share/mk ./usr/share/locale/C.UTF-8 ./usr/share/locale/en_US.UTF-8 ./usr/share/certs ./usr/share/man
+	touch "${T}/destdir/.extracted-v5"
 fi
 
 if [ -e "${T}/rootdir" ]; then
@@ -87,15 +87,17 @@ for d, dirs, files in os.walk(root):
             if resolve(inner) is None:
                 print("DANGLING:", inner, "->", os.readlink(full))
                 bad += 1
-for p in ["/libexec/ld-elf.so.1", "/bin/sh", "/usr/bin/cc", "/usr/bin/make", "/usr/bin/vi",
+for p in ["/libexec/ld-elf.so.1", "/bin/sh", "/usr/bin/cc", "/usr/bin/make", "/usr/bin/vi", "/usr/bin/man", "/usr/bin/mandoc", "/usr/bin/apropos", "/usr/bin/locale",
           "/usr/lib/libc.so.7", "/usr/lib/libc.so", "/usr/lib/crt1.o", "/usr/include/stdio.h",
           "/usr/include/c++/v1/vector", "/usr/lib/clang", "/usr/share/misc/termcap.db",
-          "/usr/share/mk/sys.mk", "/etc/pam.d/su", "/etc/master.passwd", "/var/tmp/vi.recover",
-          "/tmp", "/boot/boot", "/usr/src", "/sbin/pw", "/usr/sbin/pw"]:
+          "/usr/share/mk/sys.mk", "/usr/share/locale/C.UTF-8/LC_CTYPE", "/usr/share/man/man1/ls.1.gz", "/usr/share/man/man2/open.2.gz", "/etc/login.conf.db", "/etc/ssl/cert.pem", "/etc/ssl/certs", "/usr/share/certs/trusted", "/etc/pam.d/su", "/etc/master.passwd", "/var/tmp/vi.recover",
+          "/tmp", "/boot/boot", "/usr/src", "/sbin/pw", "/usr/sbin/pw",
+          "/usr/bin/tput", "/usr/bin/infocmp", "/usr/bin/captoinfo", "/usr/bin/reset", "/usr/bin/clear", "/usr/bin/less", "/usr/bin/lesskey",
+          "/usr/lib/libformw.so.6", "/usr/lib/libmenuw.so", "/usr/lib/libpanelw.so", "/usr/lib/libncurses.so", "/usr/lib/libtinfo.so", "/usr/lib/libform.so", "/usr/lib/libtermcap.so", "/usr/lib/librt.so", "/usr/lib/libkvm.so", "/usr/lib/libprocstat.so", "/usr/lib/libdevstat.so", "/usr/lib/libmemstat.so", "/usr/lib/libmemstat.so.3"]:
     if resolve(p) is None:
         print("MISSING:", p)
         bad += 1
-for p in ["/dev", "/proc", "/Data/Compile/Archives", "/System/Tasks", "/Mount"]:
+for p in ["/dev", "/proc", "/Data/Compile/Archives", "/System/Tasks", "/System/Aliens", "/Mount"]:
     if not os.path.isdir(os.path.join(root, p.lstrip('/'))) or os.path.islink(os.path.join(root, p.lstrip('/'))):
         print("NOT A REAL DIR:", p)
         bad += 1
@@ -109,6 +111,14 @@ for f in $(find "${B}/bin" "${B}/lib" "${B}/libexec" "${TT}/bin" "${TT}/lib" -ty
 			fail=1
 		fi
 	done
+done
+
+# less and the archivers are permanent base tools now, not TemporaryTools
+for n in bin/less bin/tar bin/bsdtar bin/gzip bin/xz bin/zstd bin/bzip2 bin/unzip bin/bsdunzip lib/libarchive.so.7 lib/liblzma.so.5; do
+	case "$(readlink "${R}/usr/${n}")" in
+		*/Programs/FreeBSD/*) ;;
+		*) echo "usr/${n} -> $(readlink "${R}/usr/${n}"), expected Programs/FreeBSD"; fail=1 ;;
+	esac
 done
 
 rd=$(LD_LIBRARY_PATH="${B}/lib" "${B}/bin/clang" -print-resource-dir)

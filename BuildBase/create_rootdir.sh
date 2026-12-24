@@ -3,7 +3,7 @@
 # Build the GoboBSD tree in ${ROOTDIR} from the FreeBSD base in ${DESTDIR}.
 #
 # Layout follows current GoboLinux (Scripts bin/GoboPath, Compile.conf):
-#   /Programs /Users /System/{Settings,Tasks,Environment,Kernel/Boot}
+#   /Programs /Users /System/{Settings,Tasks,Environment,Aliens,Kernel/Boot}
 #   /Data/{Compile,Variable} /Mount, and /usr/{bin,lib,include,share} as the
 #   symlink index. Legacy paths (/bin /lib /etc /var /tmp /boot ...) are links.
 set -eu
@@ -26,7 +26,7 @@ for d in \
   Data/Variable Data/Variable/backups Data/Variable/crash Data/Variable/db \
   Data/Variable/db/entropy Data/Variable/empty Data/Variable/lib Data/Variable/log \
   Data/Variable/mail Data/Variable/run Data/Variable/spool Data/Variable/tmp \
-  System System/Settings System/Tasks System/Environment System/Kernel System/Kernel/Boot \
+  System System/Settings System/Tasks System/Environment System/Aliens System/Kernel System/Kernel/Boot \
   usr usr/bin usr/lib usr/include usr/share usr/share/man usr/share/mk usr/share/misc \
   dev proc
 do
@@ -182,11 +182,20 @@ BUILDPROGS="cc c++ cpp CC c89 c99 clang clang++ clang-cpp ld ld.lld
   llvm-readelf llvm-addr2line llvm-strings"
 # Link-time files: crt*.o, libc.so/libc++.so linker scripts, compiler runtime
 # (libgcc.a -> libcompiler_rt.a), and dev symlinks for common libraries.
+# There is no pkg-config in the base, so bootstrap_build.sh passes the
+# OpenSSL/libffi flags by hand; the .so dev links still have to exist.
 BUILDLIBS='*.o libc.so libc.a libc_nonshared.a libc++.so libc++.a libcxxrt.so libcxxrt.a
   libgcc.a libgcc_eh.a libgcc_s.so libcompiler_rt.a libssp.so libssp_nonshared.a
   libm.so libm.a libthr.so libthr.a libpthread.so libpthread.a libcrypt.so libdl.so
   libz.so libexecinfo.so libutil.so libelf.so libmd.so
-  libncursesw.so libtinfow.so'
+  libncursesw.so libtinfow.so libssl.so libcrypto.so libbz2.so liblzma.so libedit.so
+  libformw.so libmenuw.so libpanelw.so
+  libncurses.so libtinfo.so libform.so libmenu.so libpanel.so
+  libtermcap.so libtermcapw.so libtermlib.so libtermlibw.so
+  librt.so libkvm.so libprocstat.so libdevstat.so libmemstat.so'
+# (ncurses lines: base ncurses is the system ncurses, no NCurses recipe;
+# configure scripts look for -lncurses/-ltinfo/-lform... by these names.
+# Last line: Rust's FreeBSD std links -lrt -lkvm -lprocstat -ldevstat -lmemstat.)
 
 # User management (su needs PAM modules from usr/lib and etc/pam.d)
 USERMANAGEMENTBINPROGS="cap_mkdb users w whoami id who su groups"
@@ -194,19 +203,37 @@ USERMANAGEMENTBINPROGS="cap_mkdb users w whoami id who su groups"
 # Editors: nvi (vi/ex/view) and ee. They use termcap.db from Shared/misc.
 EDITORPROGS="vi ex view nvi nex nview ee edit ree"
 USERMANAGEMENTSBINPROGS="pw pwd_mkdb"
+
+# Manual pages: FreeBSD's man (sh script; manpath is the same file) renders
+# with mandoc (apropos/whatis/makewhatis are hardlinks to it) and asks
+# locale for the charset. git help, Scripts and recipes rely on man.
+MANPROGS="man manpath mandoc apropos whatis makewhatis locale"
 USERMANAGEMENTLIBS='libpam.so* pam_*.so* libbsm.so*'
+
+# Terminal tools from base ncurses (tic = captoinfo = infotocap, tset =
+# reset, hardlinks) and base less (less = more; version is current upstream,
+# so no Less recipe).
+TERMPROGS="tput tic captoinfo infotocap infocmp clear tset reset toe tabs
+  less more lesskey lessecho"
+
+# Archivers: GoboBSD keeps FreeBSD's (user decision 2026-12-22): bsdtar
+# (libarchive, every format; tar -> bsdtar; unzip -> bsdunzip for LuaRocks), gzip, bzip2, xz, zstd and their
+# hardlinked aliases. Compile unpacks with them. A GNU Tar recipe (gtar +
+# gnubin) can come later if a recipe needs GNU-only options.
+ARCHIVEPROGS="bsdtar tar gzip gunzip gzcat zcat bzip2 bunzip2 bzcat
+  xz unxz xzcat lzma unlzma lzcat zstd unzstd zstdcat bsdunzip unzip"
 
 # Basic tools. BSD make is installed as bmake with make -> bmake, so the
 # bootstrap's GNU make can take over the 'make' name later.
-TOOLBINPROGS="ipcs ipcrm uname bmake ldd uptime"
+# cpio: Scripts' "make install" copies with cpio --pass-through.
+TOOLBINPROGS="ipcs ipcrm uname bmake ldd uptime bsdcpio cpio"
 TOOLSBINPROGS=""
 
 # Useful (temporary) tools, replaced by GNU versions during the bootstrap.
 # configure scripts need head/tail/basename/... before coreutils is built.
-TMPTOOLBINPROGS="false true tar bsdtar bzip2 bunzip2 bzcat gzip gunzip gzcat zcat
-  xz unxz xzcat lzma unlzma lzcat zstd unzstd zstdcat
+TMPTOOLBINPROGS="false true
   patch find sort wc uniq install printf tr awk touch sed byacc yacc lex flex m4
-  grep egrep fgrep cmp diff file less more
+  grep egrep fgrep cmp diff file
   head tail basename dirname env cut xargs mktemp stat readlink tee od hd hexdump
   join comm paste which getconf fetch"
 TMPTOOLSBINPROGS="chown"
@@ -216,6 +243,9 @@ tar -cf - -C ${DESTDIR:?}/usr/bin \
   ${BUILDPROGS} \
   ${USERMANAGEMENTBINPROGS} \
   ${EDITORPROGS} \
+  ${MANPROGS} \
+  ${TERMPROGS} \
+  ${ARCHIVEPROGS} \
   ${TOOLBINPROGS} \
   -C ${DESTDIR:?}/usr/sbin \
   ${USERMANAGEMENTSBINPROGS} \
@@ -346,6 +376,10 @@ Usr	fieldscur=ABDECGfhijlopqrstuvyzMKNWX
 	summclr=3, msgsclr=3, headclr=1, taskclr=3
 EOF
 
+# CA certificates (wget, git, Python's ssl use OpenSSL's /etc/ssl: cert.pem
+# and the certs/ hash dir). A FreeBSD setting, so it lives in Settings.
+tar -cf - -C ${DESTDIR:?}/etc ssl | tar -xpf - -C ${BASEDIR:?}/${BSDREL}/Resources/Defaults/Settings
+
 # Copy default settings
 tar -cf - -C ${BASEDIR:?}/${BSDREL}/Resources/Defaults/Settings . | \
   tar -xpf - -C ${BASEDIR:?}/Settings
@@ -414,8 +448,30 @@ dirlink ${BASE}/${BSDREL}/Shared/mk usr/share/mk
 dirlink ${BASE}/${BSDREL}/Shared/misc usr/share/misc
 dirlink ${TOOL}/${BSDREL}/Shared/misc usr/share/misc
 
+# Locales: su -l sets LANG=C.UTF-8 (login.conf); without the data perl, tar
+# and others warn "Setting locale failed". Only the UTF-8 C and en_US ones.
+mkdir -p ${BASEDIR:?}/${BSDREL}/Shared/locale ${ROOTDIR:?}/usr/share/locale
+tar -cf - -C ${DESTDIR:?}/usr/share/locale C.UTF-8 en_US.UTF-8 | tar -xpf - -C ${BASEDIR:?}/${BSDREL}/Shared/locale
+dirlink ${BASE}/${BSDREL}/Shared/locale usr/share/locale
+
+# Manual pages of the base (man ls, man 2 open, ...), one link per page
+# like SymlinkProgram. add_base_manpages.sh does the same for existing trees
+# (not called from here: it would read the real create_env.inc paths).
+mkdir -p ${BASEDIR:?}/${BSDREL}/Shared/man
+MANSECTIONS=$(cd ${DESTDIR:?}/usr/share/man && ls -d man[0-9]*)
+tar -cf - -C ${DESTDIR:?}/usr/share/man ${MANSECTIONS} | tar -xpf - -C ${BASEDIR:?}/${BSDREL}/Shared/man
+for _s in ${MANSECTIONS}; do
+  mkdir -p ${ROOTDIR:?}/usr/share/man/${_s}
+  dirlink ${BASE}/${BSDREL}/Shared/man/${_s} usr/share/man/${_s} > /dev/null
+done
+
+# Trust store that certctl(8) rebuilds /etc/ssl/certs from
+mkdir -p ${BASEDIR:?}/${BSDREL}/Shared/certs ${ROOTDIR:?}/usr/share/certs
+tar -cf - -C ${DESTDIR:?}/usr/share/certs . | tar -xpf - -C ${BASEDIR:?}/${BSDREL}/Shared/certs
+dirlink ${BASE}/${BSDREL}/Shared/certs usr/share/certs
+
 # Add system's default user/group files
-tar -cf - -C ${DESTDIR:?}/etc ./master.passwd ./passwd ./group ./spwd.db ./pwd.db ./login.conf ./pam.d | tar -xpf - -C ${ROOTDIR:?}/etc
+tar -cf - -C ${DESTDIR:?}/etc ./master.passwd ./passwd ./group ./spwd.db ./pwd.db ./login.conf ./login.conf.db ./pam.d | tar -xpf - -C ${ROOTDIR:?}/etc
 
 # Need to add this symlink temporarily, until superuser has changed the homedirectory
 ln -s Users/root ${ROOTDIR:?}/root

@@ -149,16 +149,23 @@ gnu_build autoconf
 gnu_build automake
 gnu_build libtool
 gnu_build bash --without-bash-malloc
-# wget: TLS from the base system's OpenSSL
+# wget: TLS from the base system's OpenSSL (headers in /usr/include). No
+# pkg-config in the base, so give configure the flags directly.
+# Must be non-empty: pkg.m4 treats an empty *_CFLAGS as unset.
+export OPENSSL_CFLAGS="-I/usr/include" OPENSSL_LIBS="-lssl -lcrypto"
 gnu_build wget --with-ssl=openssl --without-libpsl
+unset OPENSSL_CFLAGS OPENSSL_LIBS
 
 # sudo: installed unprivileged (INSTALL_OWNER=); 03_bootstrap_finalize.sh
 # fixes ownership/setuid as root. State dirs stay inside the Bootstrap
-# program, which is temporary.
+# program, which is temporary. So does sysconfdir: the default /etc is root's
+# (install creates /etc/sudoers.d), and 03_bootstrap_finalize.sh expects
+# ${bootstrapDest}/etc/sudoers.
 if ! built sudo; then
 	banner sudo
 	enter_source sudo
 	./configure --prefix="${bootstrapDest}" --disable-nls \
+		--sysconfdir="${bootstrapDest}/etc" \
 		--with-runas-default="#0" --without-sendmail --with-env-editor \
 		--with-rundir="${bootstrapDest}/var/run/sudo" \
 		--with-vardir="${bootstrapDest}/var/db/sudo"
@@ -172,6 +179,8 @@ gnu_build libffi --disable-static
 if ! built python; then
 	banner python
 	enter_source python
+	LIBFFI_CFLAGS="-I${bootstrapDest}/include" \
+	LIBFFI_LIBS="-L${bootstrapDest}/lib -Wl,-rpath,${bootstrapDest}/lib -lffi" \
 	./configure --prefix="${bootstrapDest}" --enable-shared --with-system-ffi \
 		--with-openssl=/usr
 	make -j"${JOBS}"
@@ -179,6 +188,9 @@ if ! built python; then
 	[ -e "${bootstrapDest}/bin/python" ] || ln -s python3 "${bootstrapDest}/bin/python"
 	mark_built python
 fi
+
+# help2man (perl): Scripts' "make" generates its man pages with it
+gnu_build help2man
 
 echo "Bootstrap toolset complete in ${bootstrapDest}"
 exit 0
