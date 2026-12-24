@@ -1,0 +1,44 @@
+{
+  "permissions": {
+    "deny": [
+      "Edit(//boot/**)",
+      "Edit(//etc/**)",
+      "Edit(//usr/**)",
+      "Edit(//bin/**)",
+      "Edit(//sbin/**)",
+      "Edit(//lib/**)",
+      "Edit(//libexec/**)",
+      "Edit(//root/**)",
+      "Edit(//System/**)",
+      "Edit(//Programs/**)",
+      "Edit(//Users/**)",
+      "Bash(bectl activate *)",
+      "Bash(bectl destroy *)",
+      "Bash(zpool destroy *)",
+      "Bash(zpool create *)",
+      "Bash(zpool labelclear *)",
+      "Bash(reboot*)",
+      "Bash(shutdown *)",
+      "Bash(halt*)"
+    ],
+    "ask": [
+      "Bash(doas *)",
+      "Bash(sudo *)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Write|Edit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/usr/local/bin/python3 -I \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/gobobsd_guard.py",
+            "timeout": 10,
+            "statusMessage": "GoboBSD safety guard"
+          }
+        ]
+      }
+    ]
+  }
+}

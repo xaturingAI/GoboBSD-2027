@@ -1,0 +1,7 @@
+/work/
+/BuildBase/Sources/
+.claude/settings.local.json
+# Clones of the GoboLinux tool repos with the gobobsd branches (1.8G); the
+# GoboBSD changes are tracked as BuildBase/Resources/patches/<Repo>/*.patch
+/BuildBase/GoBotoolkit/
+__pycache__/
