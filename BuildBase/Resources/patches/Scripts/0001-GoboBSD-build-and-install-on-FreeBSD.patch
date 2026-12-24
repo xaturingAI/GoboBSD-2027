@@ -1,0 +1,150 @@
+From 4cc56d95155fc10c8624638f35c18b8a99c84898 Mon Sep 17 00:00:00 2001
+From: XaturingAI <XaturingAI@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 18:38:28 -0500
+Subject: [PATCH 1/6] GoboBSD: build and install on FreeBSD
+
+- src/Makefile: CC ?= cc; skip Runner and RunnerRedirect.so on FreeBSD
+  (they need Linux mount namespaces and overlayfs). Compile already falls
+  back to building without Runner.
+- Makefile: same filter; detect the Python version instead of 3.8 and link
+  lib/python<ver> -> python3.8; skip man pages when help2man is missing;
+  sed instead of GNU-only 'xargs -i'.
+- SystemInfo: sysctl (hw.ncpu, hw.model, hw.physmem) instead of /proc.
+
+Tested on FreeBSD 15.1 (clang 19): gmake all + install into a scratch
+goboPrograms; 72 tools installed, RescueSymlinkProgram static.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .gitignore     |  4 ++++
+ Makefile       | 20 +++++++++++++++++---
+ bin/SystemInfo | 20 ++++++++++++++------
+ src/Makefile   | 11 ++++++++++-
+ 4 files changed, 45 insertions(+), 10 deletions(-)
+
+diff --git a/.gitignore b/.gitignore
+index 39fe3323..37fcc54f 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -34,3 +34,7 @@ UseFlags.py
+ 
+ # Generated Python cache under lib/python<version>/site-packages/:
+ __pycache__/
++
++# GoboBSD: made by "make python" for Python versions other than 3.8
++/lib/python3.*
++!/lib/python3.8
+diff --git a/Makefile b/Makefile
+index 1810f3e4..f7c0b8ec 100644
+--- a/Makefile
++++ b/Makefile
+@@ -1,5 +1,8 @@
+ 
+-PYTHON_VERSION=3.8
++# The Python modules live in lib/python3.8 in git; for another Python version
++# a lib/python<ver> -> python3.8 link is made so they land in that site dir.
++PYTHON_VERSION:=$(shell python3 -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null || echo 3.8)
++OS:=$(shell uname -s)
+ PYTHON_LIBS=FindPackage GetAvailable GuessLatest CheckDependencies DescribeProgram UseFlags Corrections
+ PYTHON_SITE=lib/python$(PYTHON_VERSION)/site-packages
+ PROGRAM=Scripts
+@@ -10,7 +13,13 @@ DESTDIR=$(goboPrograms)/$(PROGRAM)/$(VERSION)
+ 
+ exec_files = $(patsubst src/%.c,bin/%,$(wildcard src/*.c))
+ lib_files = $(patsubst src/lib/%.c,lib/%.so,$(wildcard src/lib/*.c))
+-man_files = $(shell cd bin; grep -l Parse_Options * | xargs -i echo share/man/man1/{}.1)
++ifeq ($(OS),FreeBSD)
++# See src/Makefile: no Runner on FreeBSD
++exec_files := $(filter-out bin/Runner,$(exec_files))
++lib_files := $(filter-out lib/RunnerRedirect.so,$(lib_files))
++endif
++# GoboBSD: sed instead of 'xargs -i' (GNU-only)
++man_files = $(shell cd bin; grep -l Parse_Options * | sed 's|.*|share/man/man1/&.1|')
+ 
+ all: python $(exec_files) $(lib_files) manuals
+ 
+@@ -18,6 +27,7 @@ debug: python
+ 	cd src; $(MAKE) debug
+ 
+ python:
++	if [ ! -e lib/python$(PYTHON_VERSION) ]; then ln -s python3.8 lib/python$(PYTHON_VERSION); fi
+ 	for f in $(PYTHON_LIBS); \
+ 	do libf=$(PYTHON_SITE)/$$f.py; \
+ 	   rm -f $$libf; ln -nfs ../../../bin/$$f $$libf; \
+@@ -47,7 +57,11 @@ $(lib_files): lib/%.so: src/lib/%.so
+ 
+ $(man_files): share/man/man1/%.1: bin/%
+ 	@mkdir -p share/man/man1
+-	help2man --name=" " --source="GoboLinux" --no-info $< --output $@
++	@if command -v help2man >/dev/null 2>&1; then \
++		help2man --name=" " --source="GoboLinux" --no-info $< --output $@; \
++	else \
++		echo "help2man not found, skipping $@"; \
++	fi
+ 
+ src/%: src/%.c
+ 	$(MAKE) -C src
+diff --git a/bin/SystemInfo b/bin/SystemInfo
+index b2740dc2..b3dabb0c 100755
+--- a/bin/SystemInfo
++++ b/bin/SystemInfo
+@@ -15,14 +15,22 @@ Parse_Options "$@"
+ IN="\033[36;22m"
+ OUT="\033[34;1m"
+ 
+-count=$(grep -F "processor" /proc/cpuinfo | wc -l)
++if [ "$(uname -s)" = "FreeBSD" ]
++then
++   # GoboBSD: no /proc/cpuinfo or /proc/meminfo; ask the kernel via sysctl
++   count=$(sysctl -n hw.ncpu)
++   cpuname=$(sysctl -n hw.model)
++   mem="$(( $(sysctl -n hw.physmem) / 1024 )) kB"
++else
++   count=$(grep -F "processor" /proc/cpuinfo | wc -l)
+ 
+-cpuname=$(grep -F "model name" /proc/cpuinfo | head -n 1)
+-cpuname="${cpuname#*: }"
++   cpuname=$(grep -F "model name" /proc/cpuinfo | head -n 1)
++   cpuname="${cpuname#*: }"
+ 
+-shopt -s extglob
+-mem=$(head -n 1 /proc/meminfo)
+-mem="${mem/*:*( )/}"
++   shopt -s extglob
++   mem=$(head -n 1 /proc/meminfo)
++   mem="${mem/*:*( )/}"
++fi
+ 
+ echo -e "${IN}Kernel........:${OUT}" `uname -mrs`
+ echo -e "${IN}Compilation...:${OUT}" `uname -v`
+diff --git a/src/Makefile b/src/Makefile
+index 6bf4bb8d..ba1e5d6c 100644
+--- a/src/Makefile
++++ b/src/Makefile
+@@ -1,6 +1,7 @@
+ 
+ MYCFLAGS = -O2 -Wall 
+-CC = gcc
++CC ?= cc
++OS := $(shell uname -s)
+ 
+ STATIC=-static
+ ifeq ($(shell uname -s),Darwin)
+@@ -17,6 +18,14 @@ static_exec = RescueSymlinkProgram
+ other_exec = FindDependencies Runner
+ dynamic_lib = lib/RunnerRedirect.so lib/DynamicLoaderRedirect.so
+ 
++# GoboBSD: Runner sandboxes builds with Linux mount namespaces + overlayfs.
++# FreeBSD has neither, so Runner and its LD_PRELOAD helper are not built;
++# Compile falls back to building without it ("Runner not available").
++ifeq ($(OS),FreeBSD)
++   other_exec = FindDependencies
++   dynamic_lib = lib/DynamicLoaderRedirect.so
++endif
++
+ # first rule
+ default: all
+ 
+-- 
+2.56.1
+

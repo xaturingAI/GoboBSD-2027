@@ -1,0 +1,35 @@
+From 1ec9d8c69d179f6bb3dfc9d289bd2f7de82b041c Mon Sep 17 00:00:00 2001
+From: XaturingAI <XaturingAI@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 21:19:22 -0500
+Subject: [PATCH 4/6] Parse_Conf: map every '-' in option names to '_'
+
+sed 's/-/_/' only replaced the first dash, so for Compile's
+"no-check-certificate" Parse_Conf evaluated $compileOption_no_check
+followed by the literal "-certificate". That is always non-empty, so
+Set_Option was called for an option the configuration never set (seen as
+"Bad configuration compileOption_no_check-certificate=-certificate").
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ Functions/GoboLinux | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/Functions/GoboLinux b/Functions/GoboLinux
+index e7eb0394..69bb853a 100644
+--- a/Functions/GoboLinux
++++ b/Functions/GoboLinux
+@@ -442,7 +442,10 @@ function Parse_Conf() {
+          source "$conf/$1" || return 2
+          for option in "${optionsLongList[@]}"
+          do
+-            opt=$(echo "$option" | sed 's/-/_/')
++            # GoboBSD: replace every '-', not just the first. With 's/-/_/',
++            # "no-check-certificate" became $compileOption_no_check followed
++            # by "-certificate": a non-empty value for an option nobody set.
++            opt=$(echo "$option" | sed 's/-/_/g')
+             value="$(eval echo \$${scriptname}Option_${opt})"
+             if [ -n "${value}" ]
+             then
+-- 
+2.56.1
+

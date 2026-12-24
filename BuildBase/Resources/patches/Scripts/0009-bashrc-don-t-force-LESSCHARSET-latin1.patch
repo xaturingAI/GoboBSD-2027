@@ -1,0 +1,31 @@
+From 8895fc73ff05f7afc6027c112ec6589487e5fb28 Mon Sep 17 00:00:00 2001
+From: XaturingAI <XaturingAI@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 17:03:25 -0500
+Subject: [PATCH] bashrc: don't force LESSCHARSET=latin1
+
+less takes the charset from the locale. GoboBSD logins get
+LANG=C.UTF-8 from login.conf, and latin1 made less (and man through it)
+show UTF-8 text as garbage.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ Resources/Defaults/Settings/bashrc | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/Resources/Defaults/Settings/bashrc b/Resources/Defaults/Settings/bashrc
+index 7410c522..c917ff59 100644
+--- a/Resources/Defaults/Settings/bashrc
++++ b/Resources/Defaults/Settings/bashrc
+@@ -60,7 +60,8 @@ export PS1="\[\033[0;36m\]\u\[\033[1m\]@\[\033[0;36m\]\h \[\033[1m\]\w]\[\033[0m
+ 
+ export PAGER=less
+ export LESS=-MQi
+-export LESSCHARSET=latin1
++# No LESSCHARSET: less takes the charset from the locale (UTF-8 on GoboBSD,
++# login.conf lang=C.UTF-8). latin1 showed UTF-8 text (man pages) as garbage.
+ export HISTCONTROL=ignoredups
+ 
+ 
+-- 
+2.56.1
+

@@ -1,0 +1,97 @@
+From d04a81c104acbf425df0a6f5d8ba43b19e2b0964 Mon Sep 17 00:00:00 2001
+From: XaturingAI <XaturingAI@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 00:24:47 -0500
+Subject: [PATCH] GoboBSD: catch installs that leak into the index; keep
+ build_in_programs prefixes
+
+Without a sandbox on FreeBSD nothing caught packages that ignore make's
+prefix= at install time: libffi (Makefile.am sets MAKEOVERRIDES=) and
+Perl (installperl reads config.sh) installed straight into /usr, and
+Python's man page went there via $(MANDIR).
+
+SandboxInstall: on FreeBSD without a union sandbox, take a stamp before
+the install and list non-directory entries created in $goboIndex after
+it (by ctime, except links into /Programs or /System). If there are any,
+log them, write the full list to $TMPDIR/<Name>-<Version>.index-leaks
+and fail the installation.
+
+PrepareProgram: with --programs (build_in_programs=yes) don't rewrite
+$programdir to $goboIndex in the recipe's configure options. The rewrite
+ran unconditionally and turned Perl's -Dprefix=$target into /usr.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ bin/PrepareProgram |  5 ++++-
+ bin/SandboxInstall | 34 ++++++++++++++++++++++++++++++++++
+ 2 files changed, 38 insertions(+), 1 deletion(-)
+
+diff --git a/bin/PrepareProgram b/bin/PrepareProgram
+index 6976944c..bb3042cb 100755
+--- a/bin/PrepareProgram
++++ b/bin/PrepareProgram
+@@ -172,7 +172,10 @@ if [ -n "$args" ]
+ then
+    for a in "${args[@]}"
+    do
+-      if echo "${a}" | grep -q "/Resources/Defaults/Settings"
++      # With --programs (build_in_programs=yes) the program is configured for
++      # its real /Programs prefix: keep $programdir in the recipe's options
++      # too (GoboBSD: rewriting them to $goboIndex sent Perl's -Dprefix to /usr).
++      if echo "${a}" | grep -q "/Resources/Defaults/Settings" || Boolean "programs"
+       then
+          tmpargs=(
+             "${tmpargs[@]}"
+diff --git a/bin/SandboxInstall b/bin/SandboxInstall
+index cdeebb1d..916373e6 100755
+--- a/bin/SandboxInstall
++++ b/bin/SandboxInstall
+@@ -192,12 +192,46 @@ then makecmd=`Entry "make"`
+ else makecmd="${compileMakeCommand:-ColorMake}"
+ fi
+ 
++# GoboBSD: without a sandbox nothing catches a package that ignores the
++# install prefix (e.g. libffi's MAKEOVERRIDES= drops make's prefix=, Perl's
++# installperl uses config.sh) and writes straight into the index. Remember
++# the time before the install and list what appeared in $goboIndex after it.
++index_leak_stamp=
++if [ -z "$unionsandbox" ] && [ "$(uname -s)" = "FreeBSD" ] && [ -d "$goboIndex" ]
++then
++   index_leak_stamp=$(mktemp "${TMPDIR:-/tmp}/SandboxInstall.stamp.XXXXXX") || index_leak_stamp=
++fi
++
++# Non-directory entries created in $goboIndex since the stamp, except links
++# into /Programs or /System (none should appear during an install either,
++# SymlinkProgram runs later, but don't call them leaks). ctime, so that
++# 'install -p'/'cp -p' preserved mtimes can't hide a file.
++function index_leaks() {
++   find "$goboIndex" -xdev -cnewer "$index_leak_stamp" ! -type d \
++      ! -lname '/Programs/*' ! -lname '*/Programs/*' ! -lname '/System/*' 2> /dev/null
++}
++
+ if Is_Entry "command"
+ then $sandbox `Entry "command"` "${args[@]}" || installation_failed
+ else $sandbox $makecmd -f "`Entry "makefile"`" installprefix="${installPackageDir}/${version}" INSIDE_GOBO_SANDBOX=1 "${args[@]}" `Entry "target"` || installation_failed
+ fi
+ result="$?"
+ 
++if [ -n "$index_leak_stamp" ]
++then
++   leaks=$(index_leaks)
++   rm -f "$index_leak_stamp"
++   if [ -n "$leaks" ]
++   then
++      leaklist="${TMPDIR:-/tmp}/${package}-${version}.index-leaks"
++      printf '%s\n' "$leaks" > "$leaklist"
++      Log_Error "The install wrote $(printf '%s\n' "$leaks" | wc -l | tr -d ' ') files into $goboIndex instead of ${installPackageDir}/${version}:"
++      printf '%s\n' "$leaks" | head -n 20 | while read -r f; do Log_Error "   $f"; done
++      Log_Error "Full list: $leaklist (remove these, then fix the recipe, e.g. build_in_programs=yes)."
++      installation_failed "Files installed outside ${installPackageDir}/${version}."
++   fi
++fi
++
+ if [ "$unionsandbox" ]
+ then
+    # Postprocess contents of $sandbox_rw here
+-- 
+2.56.1
+

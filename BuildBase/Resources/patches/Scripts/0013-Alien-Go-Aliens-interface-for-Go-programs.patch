@@ -1,0 +1,165 @@
+From c99bad7a989df8f4aa8f40a43f46e475d299354e Mon Sep 17 00:00:00 2001
+From: XaturingAI <XaturingAI@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 01:19:41 -0500
+Subject: [PATCH] Alien-Go: Aliens interface for Go programs
+
+Alien --install Go:<package>[@version range] runs 'go install
+<package>@v<ver>|latest' with GOBIN=/System/Aliens/Go/bin and links the
+programs into the executables index. Names are Go package paths:
+getinstallversion walks up the path to the containing module and lists
+its released versions with 'go list -m -versions' (proxy only, no git
+fallback for non-module prefixes); getversion finds the binary built from
+the package via 'go version -m' and reads the main module version;
+--remove deletes that binary and cleans up the links. Manager rule
+"Golang >= 1.18".
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ bin/Alien-Go | 135 +++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 135 insertions(+)
+ create mode 100755 bin/Alien-Go
+
+diff --git a/bin/Alien-Go b/bin/Alien-Go
+new file mode 100755
+index 00000000..c6f11ecb
+--- /dev/null
++++ b/bin/Alien-Go
+@@ -0,0 +1,135 @@
++#!/bin/bash
++
++# Shell script implementing the Aliens interface for Go programs
++# (Alien --install Go:golang.org/x/tools/gopls). Programs are built with
++# 'go install <package>@<version>' into /System/Aliens/Go/bin (GOBIN), which
++# is symlinked into the executables index. The name is a Go package path
++# (the main package to build), not necessarily a module path: versions come
++# from the module that contains it. Gobo versions have no leading "v".
++# The module and build caches stay Go's defaults ($HOME/go/pkg/mod,
++# $HOME/.cache/go-build), as Alien-Cargo leaves ~/.cargo.
++#
++# Copyright 2026 GoboBSD, based on the LuaRocks and PIP interfaces by
++# Michael Homer and Lucas C. Villa Real. Released under the GNU GPL 2 or later.
++
++. ScriptFunctions
++Import Alien
++
++aliensroot="$goboSystem/Aliens/Go"
++
++# The program in $aliensroot/bin built from package $1 (go version -m
++# records the package path), or nothing.
++find_binary() {
++   local f
++   for f in "$aliensroot"/bin/*
++   do
++      [ -f "$f" ] || continue
++      if go version -m "$f" 2> /dev/null | awk -v p="$1" '$1 == "path" && $2 == p { found = 1 } END { exit !found }'
++      then
++         echo "$f"
++         return 0
++      fi
++   done
++   return 1
++}
++
++getversion() {
++   local bin
++   bin=$(find_binary "$1") || return 1
++   # "mod <module> v1.2.3 h1:..." is the main module the program was built from
++   go version -m "$bin" 2> /dev/null | awk '$1 == "mod" { v = $3; sub(/^v/, "", v); print v; exit }'
++}
++
++# Released versions (no pre-release, "+incompatible" dropped) of the module
++# containing package $1, newest first. Walks up the package path until a
++# prefix is a module. The proxy is asked without the "direct" (git)
++# fallback, which would try every non-module prefix as a repository.
++module_versions() {
++   local path="$1" out proxy
++   proxy=$(go env GOPROXY 2> /dev/null)
++   proxy="${proxy%,direct}"
++   proxy="${proxy%|direct}"
++   [ -n "$proxy" ] || proxy=direct
++   while [ -n "$path" ]
++   do
++      out=$(GOPROXY="$proxy" GOFLAGS= go list -m -versions "$path" 2> /dev/null)
++      if [ -n "$out" ]
++      then
++         echo "$out" | tr ' ' '\n' | tail -n +2 | grep -v -- '-' | sed 's/^v//; s/+incompatible$//' | sort -t. -k1,1rn -k2,2rn -k3,3rn
++         return 0
++      fi
++      case "$path" in
++         */*) path="${path%/*}" ;;
++         *) path= ;;
++      esac
++   done
++   return 1
++}
++
++getinstallversion() {
++   local V
++   for V in $(module_versions "$1")
++   do
++      if In_Version_Range "$2" "$V" "$3"
++      then
++         echo $V
++         return 0
++      fi
++   done
++}
++
++install() {
++   local prog="$1"
++   local ver="$2"
++
++   mkdir -p "$aliensroot/bin" || { echo "Failed to create $aliensroot/bin."; exit 1; }
++   local ref=latest
++   [ -n "$ver" ] && ref="v$ver"
++   GOBIN="$aliensroot/bin" go install "$prog@$ref" || exit 1
++
++   Symlink_Aliens "$goboExecutables" "$aliensroot"/bin
++}
++
++remove() {
++   local bin
++   bin=$(find_binary "$1") || { echo "$1 is not installed in $aliensroot/bin."; exit 1; }
++   rm -f "$bin"
++
++   Cleanup_Aliens
++}
++
++command="$1"
++prog="$2"
++
++case "$command" in
++   --getversion)
++      echo $(getversion "$2")
++      ;;
++   --getinstallversion)
++      echo $(getinstallversion "$2" "$3" "$4")
++      ;;
++   --greater-than)
++      ver=$(getversion "$2")
++      latest=$(GuessLatest "$ver" "$3")
++      [ "$latest" = "$3" ] && exit 1 || exit 0
++      ;;
++   --met|--within-range|--interval)
++      prog="$2"
++      lower="$3"
++      upper="$4"
++      ver=$(getversion "$2")
++      In_Version_Range "$lower" "$ver" "$upper"
++      ;;
++   --have-manager)
++      which go > /dev/null 2>&1 || exit 1
++      ;;
++   --get-manager-rule)
++      echo "Golang >= 1.18"
++      ;;
++   --install)
++      install "$2" "$3"
++      ;;
++   --remove)
++      remove "$2"
++      ;;
++esac
+-- 
+2.56.1
+

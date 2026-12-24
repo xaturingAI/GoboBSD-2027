@@ -1,0 +1,36 @@
+From cca998dcceb34a2395a965c63310ff24d745b89d Mon Sep 17 00:00:00 2001
+From: XaturingAI <XaturingAI@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 23:34:16 -0500
+Subject: [PATCH] bashrc: alias man/info to pinfo only when pinfo is installed
+
+Without pinfo, 'man git' printed "The program 'pinfo' is not currently
+installed" instead of showing the page. GoboBSD uses FreeBSD's man + mandoc.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ Resources/Defaults/Settings/bashrc | 9 +++++++--
+ 1 file changed, 7 insertions(+), 2 deletions(-)
+
+diff --git a/Resources/Defaults/Settings/bashrc b/Resources/Defaults/Settings/bashrc
+index 93c70687..7410c522 100644
+--- a/Resources/Defaults/Settings/bashrc
++++ b/Resources/Defaults/Settings/bashrc
+@@ -19,8 +19,13 @@ alias sl='ls'
+ alias lsd='find -type d -maxdepth 1'
+ alias lsh='ls -A .* -d'
+ alias mkdir='mkdir -p'
+-alias man='pinfo'
+-alias info='pinfo'
++# pinfo only when it is installed; otherwise the system's man (FreeBSD's
++# man + mandoc on GoboBSD) and info stay as they are.
++if type -P pinfo &> /dev/null
++then
++   alias man='pinfo'
++   alias info='pinfo'
++fi
+ alias grep='grep --color=tty'
+ alias off='clear ; shutdown -h -t 0 now "This system is powering off now."'
+ 
+-- 
+2.56.1
+

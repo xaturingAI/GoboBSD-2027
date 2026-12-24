@@ -1,0 +1,79 @@
+From 66257d6141796c6fd8ce32b66aae666c748977e7 Mon Sep 17 00:00:00 2001
+From: XaturingAI <XaturingAI@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 17:52:12 -0500
+Subject: [PATCH] SandboxInstall: install without union sandbox on FreeBSD
+
+No unionfs on GoboBSD (see docs/PLAN-runner-recipes.md). Fall back to the
+--no-sandbox path, nullfs-mount Defaults/Settings instead of mount --bind,
+unmount the mountpoint, and use portable 'ls -t'.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ bin/SandboxInstall | 30 ++++++++++++++++++++++++++----
+ 1 file changed, 26 insertions(+), 4 deletions(-)
+
+diff --git a/bin/SandboxInstall b/bin/SandboxInstall
+index 59dd627d..cdeebb1d 100755
+--- a/bin/SandboxInstall
++++ b/bin/SandboxInstall
+@@ -51,7 +51,14 @@ unset unionsandbox
+ 
+ if ! Boolean "no-sandbox"
+ then
+-   if ! Union_Is_Supported
++   if ! Union_Is_Supported && [ "$(uname -s)" = "FreeBSD" ]
++   then
++      # GoboBSD: no union sandbox on FreeBSD (unionfs not used, see
++      # docs/PLAN-runner-recipes.md). Install directly, like --no-sandbox,
++      # until the jail/nullfs sandbox exists.
++      Log_Normal "No union sandbox on FreeBSD. Installing without a sandbox."
++      Set_Boolean "no-sandbox"
++   elif ! Union_Is_Supported
+    then
+       Die "unionfs is unavailable. Cannot proceed with the installation."
+    else
+@@ -85,7 +92,7 @@ export unionfsPackageDir="$installPackageDir/$version"
+ 
+ if Dir_Set Current && ! Exists "$current"
+ then
+-   youngestdir=`ls --sort=time "$packageDir" | head -n 1`
++   youngestdir=`ls -t "$packageDir" | head -n 1`
+    ln -s "$youngestdir" "$current"
+ fi
+ 
+@@ -97,7 +104,14 @@ function cleanup() {
+    settings="$installPackageDir/Settings"
+    if ! [ "$unionsandbox" ]
+    then
+-      umount "${default_settings}"
++      if [ "$(uname -s)" = "FreeBSD" ]
++      then
++         # Only unmount what we mounted (nullfs, below)
++         [ "$settings_mounted" ] && umount "${settings}"
++         settings_mounted=
++      else
++         umount "${default_settings}"
++      fi
+    fi
+ }
+ 
+@@ -160,7 +174,15 @@ Boolean "no-sandbox" && sandbox=
+ if [ -z "$unionsandbox" ]
+ then
+    Assert_Dir $default_settings
+-   mount --bind "${default_settings}" "${settings}"
++   if [ "$(uname -s)" = "FreeBSD" ]
++   then
++      # FreeBSD has no bind mounts; nullfs does the same job
++      Assert_Dir "${settings}"
++      mount_nullfs "${default_settings}" "${settings}" || Die "Could not nullfs-mount ${default_settings} on ${settings}"
++      settings_mounted=yes
++   else
++      mount --bind "${default_settings}" "${settings}"
++   fi
+ fi
+ 
+ eval `Args_To_Array args 3`
+-- 
+2.56.1
+

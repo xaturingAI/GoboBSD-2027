@@ -1,0 +1,70 @@
+From a66d17c74f8467288cc95636e923cee5c7c62286 Mon Sep 17 00:00:00 2001
+From: XaturingAI <XaturingAI@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 19:53:13 -0500
+Subject: [PATCH 2/6] GoboBSD: fall back to Scripts' own default settings
+
+On a fresh system (and while building Scripts, when help2man runs each
+tool with --help) nothing is linked into ${goboSettings} yet, so tools
+like InstallPackage died with "Could not find required configuration file
+Directories.conf", and the Python modules crashed with
+"TypeError: str expected, not NoneType".
+
+- Functions/GoboLinux: conflocations ends with
+  ${scriptPath}/../Resources/Defaults/Settings/Scripts.
+- PythonUtils.getGoboVariable: also try the installed Scripts defaults and
+  the defaults next to the module; never store None in os.environ.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ Functions/GoboLinux                        |  4 ++++
+ lib/python3.8/site-packages/PythonUtils.py | 12 ++++++++++--
+ 2 files changed, 14 insertions(+), 2 deletions(-)
+
+diff --git a/Functions/GoboLinux b/Functions/GoboLinux
+index 902cab4d..f97f89e4 100644
+--- a/Functions/GoboLinux
++++ b/Functions/GoboLinux
+@@ -396,6 +396,10 @@ conflocations=(
+    "${scriptPath}"
+    "/System/Settings/Scripts"
+    "/System/Settings/$progname"
++   # GoboBSD: last resort, the defaults shipped with Scripts itself. Needed
++   # on a fresh system (and while building Scripts, for help2man), before
++   # SymlinkProgram has linked them into ${goboSettings}.
++   "${scriptPath}/../Resources/Defaults/Settings/Scripts"
+ )
+ 
+ function Find_Conf() {
+diff --git a/lib/python3.8/site-packages/PythonUtils.py b/lib/python3.8/site-packages/PythonUtils.py
+index c907b794..aa9e54fe 100644
+--- a/lib/python3.8/site-packages/PythonUtils.py
++++ b/lib/python3.8/site-packages/PythonUtils.py
+@@ -92,7 +92,13 @@ def getGoboVariable(name, filename = 'GoboPath', isList = False):
+ 		goboPrograms = getGoboVariable('goboPrograms')
+ 		goboScriptsDefaults = goboPrograms+'/Scripts/Current/Resources/Defaults/Settings/'
+ 		goboManagerDefaults = goboPrograms+'/Manager/Current/Resources/Defaults/Settings/'
+-		files = [ goboUserSettings+"/"+filename, goboSettings + "/"+filename, filename]
++		# GoboBSD: fall back to the defaults shipped with Scripts (installed,
++		# then this source/install tree), as the shell side does, so a fresh
++		# system or a Scripts build doesn't need ${goboSettings} filled yet.
++		ownDefaults = os.path.realpath(os.path.join(os.path.dirname(os.path.realpath(__file__)),
++		                                            '..', '..', '..', 'Resources', 'Defaults', 'Settings'))
++		files = [ goboUserSettings+"/"+filename, goboSettings + "/"+filename, filename,
++		          goboScriptsDefaults + filename, ownDefaults + "/" + filename ]
+ 	else:
+ 		files = [ filename]
+ 	if name:
+@@ -106,7 +112,9 @@ def getGoboVariable(name, filename = 'GoboPath', isList = False):
+ 						value = bash(". \"%s\" 2> /dev/null; echo -n \"$%s\""%(file,name))
+ 					if value:
+ 						break
+-				os.environ[name] = value
++				# GoboBSD: os.environ can't hold None (TypeError); leave it unset
++				if value is not None:
++					os.environ[name] = value
+ 				return value
+ 		else:
+ 			try:
+-- 
+2.56.1
+

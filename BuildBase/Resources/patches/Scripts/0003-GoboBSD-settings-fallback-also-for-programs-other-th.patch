@@ -1,0 +1,35 @@
+From 29b7965e961940a1fe4cc8e010758e8bb6283cb8 Mon Sep 17 00:00:00 2001
+From: XaturingAI <XaturingAI@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 20:19:28 -0500
+Subject: [PATCH 3/6] GoboBSD: settings fallback also for programs other than
+ Scripts
+
+Compile's man page build ran `bin/Compile --help`, which needs Scripts'
+Directories.conf and Compile's own Compile.conf before either is linked
+into ${goboSettings}. Add Scripts' installed defaults and every settings
+dir the running program ships to the end of conflocations.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ Functions/GoboLinux | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/Functions/GoboLinux b/Functions/GoboLinux
+index f97f89e4..e7eb0394 100644
+--- a/Functions/GoboLinux
++++ b/Functions/GoboLinux
+@@ -400,6 +400,11 @@ conflocations=(
+    # on a fresh system (and while building Scripts, for help2man), before
+    # SymlinkProgram has linked them into ${goboSettings}.
+    "${scriptPath}/../Resources/Defaults/Settings/Scripts"
++   # ...for other programs (Compile): Scripts' installed defaults, and every
++   # settings dir the program ships (e.g. Compile/Compile.conf). The glob
++   # stays literal when nothing matches; Find_Conf then just skips it.
++   "${goboPrograms}/Scripts/Current/Resources/Defaults/Settings/Scripts"
++   "${scriptPath}/../Resources/Defaults/Settings/"*
+ )
+ 
+ function Find_Conf() {
+-- 
+2.56.1
+

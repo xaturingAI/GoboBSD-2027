@@ -1,0 +1,136 @@
+From 9b89668620873ce6010f6544a58e5753053a0269 Mon Sep 17 00:00:00 2001
+From: XaturingAI <XaturingAI@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 22:28:42 -0500
+Subject: [PATCH] Alien-Cargo: Aliens interface for Rust crates
+
+Alien --install Cargo:<crate> runs 'cargo install --locked --root
+$goboSystem/Aliens/Cargo' and links the programs into the executables
+index. Versions come from the crates.io sparse index via curl (newest
+released, not yanked), so no Python is needed.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ bin/Alien-Cargo | 111 ++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 111 insertions(+)
+ create mode 100755 bin/Alien-Cargo
+
+diff --git a/bin/Alien-Cargo b/bin/Alien-Cargo
+new file mode 100755
+index 00000000..0ae63bf2
+--- /dev/null
++++ b/bin/Alien-Cargo
+@@ -0,0 +1,111 @@
++#!/bin/bash
++
++# Shell script implementing the Aliens interface for Cargo (Rust crates that
++# provide programs: Alien --install Cargo:ripgrep). Crates are built with
++# 'cargo install --root /System/Aliens/Cargo', so the programs land in
++# /System/Aliens/Cargo/bin and are symlinked into the executables index.
++# Cargo's download cache stays in $CARGO_HOME (~/.cargo).
++#
++# Versions come from the crates.io sparse index (one JSON object per line
++# and published version), fetched with curl: no Python needed.
++#
++# Copyright 2026 GoboBSD, based on the LuaRocks and PIP interfaces by
++# Michael Homer and Lucas C. Villa Real. Released under the GNU GPL 2 or later.
++
++. ScriptFunctions
++Import Alien
++
++aliensroot="$goboSystem/Aliens/Cargo"
++
++getversion() {
++   # 'cargo install --list' prints "<crate> v<version>:" and then one
++   # indented line per installed program
++   cargo install --list --root "$aliensroot" 2> /dev/null | awk -v p="$1" '
++      $1 == p && $2 ~ /^v/ { v = $2; sub(/^v/, "", v); sub(/:$/, "", v); print v; exit }'
++}
++
++# Path of a crate in the sparse index (https://doc.rust-lang.org/cargo/reference/registry-index.html)
++index_path() {
++   local name=$(echo "$1" | tr 'A-Z' 'a-z')
++   case ${#name} in
++      1) echo "1/$name" ;;
++      2) echo "2/$name" ;;
++      3) echo "3/${name:0:1}/$name" ;;
++      *) echo "${name:0:2}/${name:2:2}/$name" ;;
++   esac
++}
++
++getinstallversion() {
++   local prog="$1"
++   # Released (no pre-release suffix), not yanked; newest first
++   local versions=($(curl -sf "https://index.crates.io/$(index_path "$prog")" |
++      awk '/"yanked":false/ {
++         if (match($0, /"vers":"[^"]*"/)) {
++            v = substr($0, RSTART + 8, RLENGTH - 9)
++            if (v !~ /-/) print v
++         }
++      }' | sort -t. -k1,1nr -k2,2nr -k3,3nr))
++   for V in "${versions[@]}"
++   do
++      if In_Version_Range "$2" "$V" "$3"
++      then
++         echo $V
++         return 0
++      fi
++   done
++}
++
++install() {
++   local prog="$1"
++   local ver="$2"
++
++   mkdir -p "$aliensroot" || { echo "Failed to create $aliensroot."; exit 1; }
++   # --locked: build with the crate's own Cargo.lock, as its authors tested it
++   cargo install --locked --root "$aliensroot" ${ver:+--version "=$ver"} "$prog" || exit 1
++
++   Symlink_Aliens "$goboExecutables" "$aliensroot"/bin
++}
++
++remove() {
++   local prog="$1"
++
++   cargo uninstall --root "$aliensroot" "$prog"
++
++   Cleanup_Aliens
++}
++
++command="$1"
++prog="$2"
++
++case "$command" in
++   --getversion)
++      echo $(getversion "$2")
++      ;;
++   --getinstallversion)
++      echo $(getinstallversion "$2" "$3" "$4")
++      ;;
++   --greater-than)
++      ver=$(getversion "$2")
++      latest=$(GuessLatest "$ver" "$3")
++      [ "$latest" = "$3" ] && exit 1 || exit 0
++      ;;
++   --met|--within-range|--interval)
++      prog="$2"
++      lower="$3"
++      upper="$4"
++      ver=$(getversion "$2")
++      In_Version_Range "$lower" "$ver" "$upper"
++      ;;
++   --have-manager)
++      which cargo > /dev/null 2>&1 || exit 1
++      ;;
++   --get-manager-rule)
++      echo "Rust >= 1.70"
++      ;;
++   --install)
++      install "$2" "$3"
++      ;;
++   --remove)
++      remove "$2"
++      ;;
++esac
+-- 
+2.56.1
+

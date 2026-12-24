@@ -1,0 +1,27 @@
+From acadc0f65b0780059667d3a78ce267435e0a6530 Mon Sep 17 00:00:00 2001
+From: XaturingAI <XaturingAI@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 14:42:07 -0500
+Subject: [PATCH 3/3] RecipeTools: skip 'git pull' when git is not installed
+
+The bootstrap chroot has no git yet; the recipe store is seeded by hand.
+---
+ Functions/RecipeTools | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/Functions/RecipeTools b/Functions/RecipeTools
+index a90b2e2b..8de0b010 100644
+--- a/Functions/RecipeTools
++++ b/Functions/RecipeTools
+@@ -3,7 +3,8 @@ function Find_Recipe_Program_And_Version() {
+    local entry="$2"
+    version="$3"
+ 
+-   if [ "$action" = "pull" ]
++   # No git yet (early GoboBSD chroot): use the recipes as they are
++   if [ "$action" = "pull" ] && type -P git > /dev/null
+    then
+       (
+          cd $compileRecipesDir
+-- 
+2.56.1
+

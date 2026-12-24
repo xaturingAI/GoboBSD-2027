@@ -1,0 +1,90 @@
+From c41a7df4edcff666332c412f551a101aaa46a76a Mon Sep 17 00:00:00 2001
+From: XaturingAI <XaturingAI@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 00:45:05 -0500
+Subject: [PATCH] Alien-RubyGems: exact names, all remote versions, default
+ gems, --remove
+
+getversion matched gem names by regex and returned "default: 2.18.3" for
+Ruby's default gems; getinstallversion only saw the newest remote version
+(no --all), so version ranges never matched older releases. Both now use
+'gem list --exact' and a shared parser for "name (1.2, 1.1)",
+"name (default: 1.0)" and platform lists ("name (1.0 ruby java, 0.9)").
+install stops when gem install fails; new --remove (gem uninstall
+--all --executables + Cleanup_Aliens), as in Alien-NPM.
+
+The GoboBSD Ruby recipe's rubygems/defaults/operating_system.rb sends
+gem installs to /System/Aliens/RubyGems/<ruby_version>, so no GEM_HOME.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ bin/Alien-RubyGems | 31 +++++++++++++++++++++++++++----
+ 1 file changed, 27 insertions(+), 4 deletions(-)
+
+diff --git a/bin/Alien-RubyGems b/bin/Alien-RubyGems
+index 5d74fc8b..d3bd7d3a 100755
+--- a/bin/Alien-RubyGems
++++ b/bin/Alien-RubyGems
+@@ -5,14 +5,29 @@
+ . ScriptFunctions
+ Import Alien
+ 
++# GoboBSD: the Ruby recipe's rubygems/defaults/operating_system.rb makes
++# 'gem install' use $goboSystem/Aliens/RubyGems/<ruby_version> (executables
++# in its bin/), so no GEM_HOME is needed.
++
++# Versions of gem $1 in 'gem list --exact' output on stdin, one per line, in
++# gem's order (newest first). Handles "name (1.2.0, 1.1.0)", Ruby's default
++# gems "json (default: 2.18.3)" and platform lists "name (1.0 ruby java, 0.9)".
++gem_versions() {
++   awk -v n="$1" 'index($0, n " (") == 1 {
++      s = substr($0, length(n) + 3); sub(/\)[[:space:]]*$/, "", s)
++      k = split(s, a, ", ")
++      for (i = 1; i <= k; i++) { v = a[i]; sub(/^default: /, "", v); sub(/ .*/, "", v); print v }
++   }'
++}
++
+ getversion() {
+    prog="$1"
+-   gem list "$prog" | sed -n -e '/'"$prog"' / { s/.*(\([^),]\+\)[),].*/\1/ p ; q} '
++   gem list --local --exact "$prog" 2> /dev/null | gem_versions "$prog" | head -n 1
+ }
+ 
+ getinstallversion() {
+    prog="$1"
+-   for V in $(gem list --remote "$prog"  | sed -n -e '/'"$prog"' / { s/.*(\([^)]\+\))/\1/; s/,//g; p }')
++   for V in $(gem list --remote --all --exact "$prog" 2> /dev/null | gem_versions "$prog")
+    do
+       if In_Version_Range "$2" "$V" "$3"
+       then
+@@ -28,13 +43,18 @@ install() {
+    ver="$2"
+    if [ "$ver" ]
+    then
+-      gem install "$prog" --version "$ver"
++      gem install "$prog" --version "$ver" || exit 1
+    else
+-      gem install "$prog"
++      gem install "$prog" || exit 1
+    fi
+    Symlink_Aliens "$goboExecutables" "$goboSystem"/Aliens/RubyGems/*/bin
+ }
+ 
++remove() {
++   gem uninstall --all --executables "$1"
++   Cleanup_Aliens
++}
++
+ command="$1"
+ prog="$2"
+ 
+@@ -66,4 +86,7 @@ case "$command" in
+    --install)
+       install "$2" "$3"
+       ;;
++   --remove)
++      remove "$2"
++      ;;
+ esac # is ridiculous
+-- 
+2.56.1
+

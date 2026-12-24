@@ -1,0 +1,159 @@
+From cc4859c334ebc9d0ed1f5278a4d5ca3969b2d9b3 Mon Sep 17 00:00:00 2001
+From: XaturingAI <XaturingAI@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 01:41:44 -0500
+Subject: [PATCH] Alien-Nimble: Aliens interface for Nim packages
+
+Alien --install Nimble:<pkg> runs 'nimble --nimbleDir:<Aliens>/Nimble -y
+install pkg[@ver]' and links the programs from its bin/ into the
+executables index. getversion reads the pkgs2/ (and legacy pkgs/)
+directory names; getinstallversion takes the package's repository URL from
+'nimble search' and lists its version tags with 'git ls-remote' (search
+--ver only shows the newest five). --remove uninstalls and drops the
+dangling bin/ links nimble 0.28 leaves behind. Manager rule "Nim >= 2.0".
+The GoboBSD Nim recipe adds the Aliens dir to nim.cfg's nimblepath.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ bin/Alien-Nimble | 130 +++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 130 insertions(+)
+ create mode 100755 bin/Alien-Nimble
+
+diff --git a/bin/Alien-Nimble b/bin/Alien-Nimble
+new file mode 100755
+index 00000000..3c6c6f07
+--- /dev/null
++++ b/bin/Alien-Nimble
+@@ -0,0 +1,130 @@
++#!/bin/bash
++
++# Shell script implementing the Aliens interface for Nimble, Nim's package
++# manager (Alien --install Nimble:c2nim). Packages go to
++# /System/Aliens/Nimble (nimble --nimbleDir): sources in pkgs2/, programs as
++# links in bin/, which are symlinked into the executables index. The Nim
++# recipe's config/nim.cfg lists /System/Aliens/Nimble/pkgs2 (and pkgs) as
++# nimblepath, so 'nim c' finds libraries installed here too.
++# Nimble fetches packages with git (Git recipe). Build temp files and the
++# download cache stay in $HOME/.nimble.
++#
++# Copyright 2026 GoboBSD, based on the LuaRocks and PIP interfaces by
++# Michael Homer and Lucas C. Villa Real. Released under the GNU GPL 2 or later.
++
++. ScriptFunctions
++Import Alien
++
++aliensroot="$goboSystem/Aliens/Nimble"
++nimble="nimble --nimbleDir:$aliensroot -y"
++
++# Installed versions of package $1, newest first, from the pkgs2 directory
++# names (<name>-<version>-<sha1 checksum>; the legacy pkgs/ uses
++# <name>-<version>). Special versions (#head, ...) are skipped.
++installed_versions() {
++   local d
++   for d in "$aliensroot"/pkgs2/"$1"-* "$aliensroot"/pkgs/"$1"-*
++   do
++      [ -d "$d" ] || continue
++      d="${d##*/}"
++      d="${d#"$1"-}"
++      d="${d%-[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]*}"
++      case "$d" in
++         [0-9]*) echo "$d" ;;
++      esac
++   done | grep -E '^[0-9]+(\.[0-9]+)*$' | sort -u -t. -k1,1rn -k2,2rn -k3,3rn -k4,4rn
++}
++
++getversion() {
++   installed_versions "$1" | head -n 1
++}
++
++# Repository URL of package $1 from the package list ('nimble search'
++# prints a block per match; take the one named exactly $1).
++package_url() {
++   $nimble search "$1" 2> /dev/null | awk -v n="$1" '
++      /^[^ ].*:$/ { cur = substr($0, 1, length($0) - 1) }
++      cur == n && $1 == "url:" { print $2; exit }'
++}
++
++# Released versions of package $1, newest first: the repository's tags that
++# are plain version numbers (optionally with a leading v).
++available_versions() {
++   local url
++   [ -f "$aliensroot/packages_official.json" ] || $nimble refresh > /dev/null 2>&1
++   url=$(package_url "$1")
++   [ -n "$url" ] || return 1
++   git ls-remote --tags --refs "$url" 2> /dev/null | sed -n 's|.*refs/tags/v\{0,1\}||p' \
++      | grep -E '^[0-9]+(\.[0-9]+)*$' | sort -u -t. -k1,1rn -k2,2rn -k3,3rn -k4,4rn
++}
++
++getinstallversion() {
++   local V
++   for V in $(available_versions "$1")
++   do
++      if In_Version_Range "$2" "$V" "$3"
++      then
++         echo $V
++         return 0
++      fi
++   done
++}
++
++install() {
++   local prog="$1"
++   local ver="$2"
++
++   mkdir -p "$aliensroot" || { echo "Failed to create $aliensroot."; exit 1; }
++   [ -f "$aliensroot/packages_official.json" ] || $nimble refresh || exit 1
++   $nimble install "$prog${ver:+@$ver}" || exit 1
++
++   Symlink_Aliens "$goboExecutables" "$aliensroot"/bin
++}
++
++remove() {
++   local l
++   $nimble uninstall "$1"
++   # nimble (0.28) leaves its bin/ links behind when uninstalling
++   for l in "$aliensroot"/bin/*
++   do
++      [ -L "$l" ] && [ ! -e "$l" ] && rm -f "$l"
++   done
++
++   Cleanup_Aliens
++}
++
++command="$1"
++prog="$2"
++
++case "$command" in
++   --getversion)
++      echo $(getversion "$2")
++      ;;
++   --getinstallversion)
++      echo $(getinstallversion "$2" "$3" "$4")
++      ;;
++   --greater-than)
++      ver=$(getversion "$2")
++      latest=$(GuessLatest "$ver" "$3")
++      [ "$latest" = "$3" ] && exit 1 || exit 0
++      ;;
++   --met|--within-range|--interval)
++      prog="$2"
++      lower="$3"
++      upper="$4"
++      ver=$(getversion "$2")
++      In_Version_Range "$lower" "$ver" "$upper"
++      ;;
++   --have-manager)
++      which nimble > /dev/null 2>&1 || exit 1
++      ;;
++   --get-manager-rule)
++      echo "Nim >= 2.0"
++      ;;
++   --install)
++      install "$2" "$3"
++      ;;
++   --remove)
++      remove "$2"
++      ;;
++esac
+-- 
+2.56.1
+

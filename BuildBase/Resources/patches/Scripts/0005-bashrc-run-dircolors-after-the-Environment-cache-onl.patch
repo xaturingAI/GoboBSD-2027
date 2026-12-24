@@ -1,0 +1,41 @@
+From 61c2f20ac2d3e760f4adc71e7d2e677f266d61f6 Mon Sep 17 00:00:00 2001
+From: XaturingAI <XaturingAI@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 14:14:05 -0500
+Subject: [PATCH 5/6] bashrc: run dircolors after the Environment cache, only
+ if present
+
+On GoboBSD the GNU tools reach PATH through an Environment file
+(Bootstrap), so dircolors is not found before the cache is sourced.
+---
+ Resources/Defaults/Settings/bashrc | 7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
+
+diff --git a/Resources/Defaults/Settings/bashrc b/Resources/Defaults/Settings/bashrc
+index 6a83dc32..93c70687 100644
+--- a/Resources/Defaults/Settings/bashrc
++++ b/Resources/Defaults/Settings/bashrc
+@@ -8,9 +8,10 @@ export SHELL=/bin/bash
+ 
+ source GoboPath
+ 
+-shopt -s cdable_vars cdspell checkhash checkwinsize histappend histreedit histverify 
++shopt -s cdable_vars cdspell checkhash checkwinsize histappend histreedit histverify
+ 
+-eval `dircolors`
++# dircolors (GNU CoreUtils) runs after the Environment cache below: on
++# GoboBSD a program's Environment file may be what puts it in PATH.
+ 
+ alias ll='ls -la'
+ alias ls='ls --color=tty'
+@@ -85,6 +86,8 @@ envcachefile="${goboEnvironment}/Cache"
+ source "$envcachefile"
+ unset envcachefile
+ 
++type -P dircolors > /dev/null && eval "$(dircolors)"
++
+ # Introduced in Bash 4.0, this hook triggers when a command search fails.
+ # Use it to hook into the CNF system for Bash users.
+ command_not_found_handle() {
+-- 
+2.56.1
+

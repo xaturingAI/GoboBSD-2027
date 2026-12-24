@@ -1,0 +1,133 @@
+From af71a928eac2b3c2ca8f34cd89203112881a2221 Mon Sep 17 00:00:00 2001
+From: XaturingAI <XaturingAI@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 15:39:53 -0500
+Subject: [PATCH] Alien-NPM: Aliens interface for Node.js packages
+
+Alien --install NPM:<pkg> runs npm install -g with the prefix set to the
+NPM Aliens dir and symlinks its bin into the executables index.
+getversion reads the package.json of the installed module (scoped
+names work), getinstallversion sorts the released versions from
+npm view. Manager rule: Node >= 18.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ bin/Alien-NPM | 107 ++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 107 insertions(+)
+ create mode 100755 bin/Alien-NPM
+
+diff --git a/bin/Alien-NPM b/bin/Alien-NPM
+new file mode 100755
+index 00000000..14b0ce92
+--- /dev/null
++++ b/bin/Alien-NPM
+@@ -0,0 +1,107 @@
++#!/bin/bash
++
++# Shell script implementing the Aliens interface for npm (Node.js packages:
++# Alien --install NPM:typescript). Packages are installed globally into
++# /System/Aliens/NPM ('npm install -g --prefix'): modules in lib/node_modules,
++# programs in bin, which are symlinked into the executables index. The Node
++# recipe's builtin npmrc sets the same prefix, so a plain 'npm install -g'
++# lands there too. npx comes with npm.
++#
++# Copyright 2026 GoboBSD, based on the LuaRocks and PIP interfaces by
++# Michael Homer and Lucas C. Villa Real. Released under the GNU GPL 2 or later.
++
++. ScriptFunctions
++Import Alien
++
++aliensroot="$goboSystem/Aliens/NPM"
++npm="npm --prefix=$aliensroot --no-fund --no-audit --no-update-notifier"
++
++getversion() {
++   # Scoped names (@scope/name) are directories under node_modules too
++   local pkgjson="$aliensroot/lib/node_modules/$1/package.json"
++   [ -f "$pkgjson" ] || return 1
++   node -p 'require(process.argv[1]).version' "$pkgjson" 2> /dev/null
++}
++
++getinstallversion() {
++   local prog="$1"
++   # Released versions (no pre-release tag), newest first
++   local versions=($($npm view "$prog" versions --json 2> /dev/null | node -e '
++      let s = ""
++      process.stdin.on("data", d => s += d)
++      process.stdin.on("end", () => {
++         let v
++         try { v = JSON.parse(s) } catch (e) { return }
++         if (!Array.isArray(v)) v = [v]
++         const num = x => x.split(".").map(n => parseInt(n, 10) || 0)
++         v = v.filter(x => typeof x === "string" && !x.includes("-"))
++         v.sort((a, b) => {
++            const p = num(a), q = num(b)
++            for (let i = 0; i < 3; i++) if (p[i] !== q[i]) return q[i] - p[i]
++            return 0
++         })
++         console.log(v.join("\n"))
++      })'))
++   for V in "${versions[@]}"
++   do
++      if In_Version_Range "$2" "$V" "$3"
++      then
++         echo $V
++         return 0
++      fi
++   done
++}
++
++install() {
++   local prog="$1"
++   local ver="$2"
++
++   mkdir -p "$aliensroot" || { echo "Failed to create $aliensroot."; exit 1; }
++   $npm install -g "$prog${ver:+@$ver}" || exit 1
++
++   Symlink_Aliens "$goboExecutables" "$aliensroot"/bin
++}
++
++remove() {
++   local prog="$1"
++
++   $npm uninstall -g "$prog"
++
++   Cleanup_Aliens
++}
++
++command="$1"
++prog="$2"
++
++case "$command" in
++   --getversion)
++      echo $(getversion "$2")
++      ;;
++   --getinstallversion)
++      echo $(getinstallversion "$2" "$3" "$4")
++      ;;
++   --greater-than)
++      ver=$(getversion "$2")
++      latest=$(GuessLatest "$ver" "$3")
++      [ "$latest" = "$3" ] && exit 1 || exit 0
++      ;;
++   --met|--within-range|--interval)
++      prog="$2"
++      lower="$3"
++      upper="$4"
++      ver=$(getversion "$2")
++      In_Version_Range "$lower" "$ver" "$upper"
++      ;;
++   --have-manager)
++      which npm > /dev/null 2>&1 || exit 1
++      ;;
++   --get-manager-rule)
++      echo "Node >= 18"
++      ;;
++   --install)
++      install "$2" "$3"
++      ;;
++   --remove)
++      remove "$2"
++      ;;
++esac
+-- 
+2.56.1
+

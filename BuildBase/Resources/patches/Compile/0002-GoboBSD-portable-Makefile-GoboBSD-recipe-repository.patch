@@ -1,0 +1,71 @@
+From 34ba1888ca30cb0046d6e1317f86f29cac2adb87 Mon Sep 17 00:00:00 2001
+From: XaturingAI <XaturingAI@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 19:23:08 -0500
+Subject: [PATCH 2/3] GoboBSD: portable Makefile, GoboBSD recipe repository
+
+- Makefile: sed and shell loops instead of GNU-only xargs -i/-d.
+- Compile.conf: compileRecipesRepository points at the GoboBSD recipe
+  store (xaturingAI/GoboBSD_Reicpes); GoboLinux's is kept in a comment.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ Makefile                                         | 11 +++++------
+ Resources/Defaults/Settings/Compile/Compile.conf |  4 +++-
+ 2 files changed, 8 insertions(+), 7 deletions(-)
+
+diff --git a/Makefile b/Makefile
+index 3abe165c..28d1b19a 100644
+--- a/Makefile
++++ b/Makefile
+@@ -5,7 +5,8 @@ PREFIX ?=
+ DESTDIR = $(PREFIX)/$(goboPrograms)/$(PROGRAM)/$(VERSION)
+ INSTALL_DIR = install -d
+ INSTALL_FILE = install
+-man_files = $(shell grep -l Parse_Options bin/* | xargs -i echo {}.1)
++# GoboBSD: no GNU-only xargs options (-i, -d); plain sed and shell loops
++man_files = $(shell grep -l Parse_Options bin/* | sed 's|$$|.1|')
+ scripts = ApplyVariables Compile FetchArchive GoboPath2Ruby NewVersion PrepareProgram  AutoPatch ContributeRecipe NoRecipe RecipeLint UnionSandbox ColorMake EditRecipe GetRecipe MakeRecipe SandboxInstall UpdateRecipes
+ 
+ .PHONY: all clean install uninstall
+@@ -20,7 +21,7 @@ $(man_files): %.1: %
+ 
+ clean_manuals:
+ 	@echo "Cleaning man pages"
+-	echo $(man_files) | tr '\n' ' ' | xargs -d ' ' -n 1 rm -f
++	rm -f $(man_files)
+ 
+ clean_resources:
+ 	rm -rf Resources/FileHash*
+@@ -29,14 +30,12 @@ clean: clean_manuals clean_resources
+ 
+ install_manuals: manuals
+ 	@$(INSTALL_DIR) -d -m 755 $(DESTDIR)/share/man/man1
+-	echo $(man_files) | tr '\n' ' ' | xargs -d ' ' -n 1 -i \
+-		$(INSTALL_FILE) -m 644 {} $(DESTDIR)/share/man/man1
++	for f in $(man_files); do $(INSTALL_FILE) -m 644 $$f $(DESTDIR)/share/man/man1; done
+ 
+ install_scripts:
+ 	@echo "Installing scripts"
+ 	$(INSTALL_DIR) -d -m 755 $(DESTDIR)/bin
+-	echo $(scripts) | tr '\n' ' ' | xargs -d ' ' -n 1 -i \
+-	   	$(INSTALL_FILE) -m 755 bin/{} $(DESTDIR)/bin
++	for f in $(scripts); do $(INSTALL_FILE) -m 755 bin/$$f $(DESTDIR)/bin; done
+ 
+ install_lib:
+ 	@echo "Installing lib"
+diff --git a/Resources/Defaults/Settings/Compile/Compile.conf b/Resources/Defaults/Settings/Compile/Compile.conf
+index d2505a36..a1ab9e95 100644
+--- a/Resources/Defaults/Settings/Compile/Compile.conf
++++ b/Resources/Defaults/Settings/Compile/Compile.conf
+@@ -12,5 +12,7 @@ ftpGnu=ftp://ftp.gnu.org/gnu
+ ftpAlphaGnu=ftp://alpha.gnu.org/gnu
+ httpSourceforge=https://downloads.sourceforge.net
+ 
+-compileRecipesRepository=https://github.com/gobolinux/Recipes.git
++# GoboBSD: recipes that are known to build on GoboBSD.
++# GoboLinux's own: https://github.com/gobolinux/Recipes.git
++compileRecipesRepository=https://github.com/xaturingAI/GoboBSD_Reicpes.git
+ compileUpstreamBranch=master
+-- 
+2.56.1
+

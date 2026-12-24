@@ -1,0 +1,31 @@
+From 1330c43f0fe8177a60a8cf891c38cd761e0997aa Mon Sep 17 00:00:00 2001
+From: XaturingAI <XaturingAI@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 18:38:28 -0500
+Subject: [PATCH 1/3] GoboBSD: don't read /proc/filesystems on FreeBSD
+
+FreeBSD has no /proc/filesystems and no union sandbox for Compile yet,
+so always pass prefix/sysconfdir/mandir/libexecdir explicitly.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ bin/Compile | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/bin/Compile b/bin/Compile
+index b5fcad2a..4d837057 100755
+--- a/bin/Compile
++++ b/bin/Compile
+@@ -664,7 +664,9 @@ function construct_arrays() {
+       LDCONFIG="true"
+    )
+    
+-   if ! grep -q "fuse$" /proc/filesystems
++   # GoboBSD: FreeBSD has no /proc/filesystems, and its "fusefs" is not paired
++   # with a union sandbox yet, so always pass the install paths explicitly.
++   if [ "$(uname -s)" = "FreeBSD" ] || ! grep -q "fuse$" /proc/filesystems
+    then
+       compileInstallOptions=(
+          "${compileInstallOptions[@]}"
+-- 
+2.56.1
+

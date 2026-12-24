@@ -1,0 +1,383 @@
+From b3343c54ca162a88575a87c9b558107b2eb3487c Mon Sep 17 00:00:00 2001
+From: XaturingAI <XaturingAI@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 21:05:30 -0500
+Subject: [PATCH] Aliens: make PIP3 and CPAN work on FreeBSD and current
+ Python/pip
+
+- Alien-* backends: #!/bin/bash (FreeBSD's /bin/sh is not bash; they use
+  arrays, [[ ]], local, +=).
+- Symlink_Aliens: readlink instead of GNU realpath -e.
+- Alien-PIP(3): pip show instead of parsing the old 'pip list' format,
+  packaging (or pip's vendored copy) instead of the removed pkg_resources,
+  pypi.org JSON API, skip invalid/yanked/pre-releases, no GNU sed \L,
+  name passed as argv, --root-user-action=ignore.
+- Alien-CPAN: PERL5LIB covers /System/Aliens/CPAN, MyConfig.pm written when
+  missing (GoboLinux' Perl recipe does it; GoboBSD's Perl is Bootstrap's),
+  non-interactive installs, metacpan v1 API, shared In_Version_Range.
+- Alien.py: decode the manager rule before parsing it (Python 3 bytes).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ Functions/Alien                      |   4 +-
+ bin/Alien-CPAN                       | 127 ++++++++++++++++++++-------
+ bin/Alien-CTAN                       |   2 +-
+ bin/Alien-LuaRocks                   |   2 +-
+ bin/Alien-PIP                        |  67 ++++++++------
+ bin/Alien-RubyGems                   |   2 +-
+ lib/python3.8/site-packages/Alien.py |   2 +-
+ 7 files changed, 143 insertions(+), 63 deletions(-)
+
+diff --git a/Functions/Alien b/Functions/Alien
+index aeedcca2..96dcd941 100644
+--- a/Functions/Alien
++++ b/Functions/Alien
+@@ -21,7 +21,9 @@ Symlink_Aliens() {
+       local targetfile="$targetdir/$bname"
+       if [[ -L "$targetfile" ]]
+       then
+-         local rtarget=$(realpath -e "$targetfile")
++         # The link's own target text (Aliens links are absolute). Portable:
++         # FreeBSD's realpath has no -e, and a broken link must still match.
++         local rtarget=$(readlink "$targetfile")
+          # Only overwrite /System/Aliens symlinks
+          if [[ "$rtarget" =~ ^"$goboSystem/Aliens" ]]
+          then
+diff --git a/bin/Alien-CPAN b/bin/Alien-CPAN
+index 2f5222c3..d4ea9a68 100755
+--- a/bin/Alien-CPAN
++++ b/bin/Alien-CPAN
+@@ -1,10 +1,21 @@
+-#!/bin/sh
++#!/bin/bash
+ # Shell script implementing the Aliens interface for CPAN.
+ # Copyright 2009 Hisham Muhammad based on RubyGems interface by Michael Homer. Released under the GNU GPL 2 or later.
++#
++# GoboBSD: bash shebang (FreeBSD's /bin/sh is not bash); PERL5LIB covers the
++# Aliens tree here, so --met works outside a login shell; MyConfig.pm is
++# written here when missing (on GoboLinux the Perl recipe writes it); batch
++# installs; metacpan v1 API; the shared In_Version_Range.
+ 
+ . ScriptFunctions
+ Import Alien
+ 
++source GoboPath
++
++cpandir="$goboSystem/Aliens/CPAN"
++cpanconfig="$cpandir/.cpan/CPAN/MyConfig.pm"
++export PERL5LIB="$cpandir/.cpan:$cpandir/lib/perl5:$cpandir/lib/perl5/site_perl${PERL5LIB:+:$PERL5LIB}"
++
+ getversion() {
+    # Based on pmvers 1.10
+    # Released under the GNU GPL 2 or any later version.
+@@ -16,37 +27,102 @@ getversion() {
+    my $module = $ARGV[0];
+    eval "local \$^W = 0; require $module";
+    if ($@) { exit 1; }
+-   if (defined($version = $module->VERSION())) { 
++   if (defined($version = $module->VERSION())) {
+       print "$version\n";
+-   } else { 
++   } else {
+       exit 1;
+    }
+    ' "$1"
+ }
+ 
+ getinstallversion() {
+-   module="$1"
+-   python3 -c '
+-from urllib import request
+-import json
+-url = request.urlopen("https://fastapi.metacpan.org/module/'$module'")
+-data = json.loads(url.read())
+-if "module" in data:
+-    for mod in data["module"]:
+-        if "name" in mod and "version" in mod and mod["name"].lower() == "'$module'".lower():
+-            print(mod["version"])
+-            break
+-url.close()
+-   '
++   python3 - "$1" << 'EOF'
++import json, sys
++from urllib.request import urlopen
++module = sys.argv[1]
++try:
++    with urlopen("https://fastapi.metacpan.org/v1/module/" + module) as url:
++        data = json.loads(url.read())
++except Exception:
++    sys.exit(1)
++for mod in data.get("module", []):
++    if mod.get("name", "").lower() == module.lower() and "version" in mod:
++        print(mod["version"])
++        break
++EOF
+ }
+ 
+-source GoboPath
++# Path of the first $@ found in PATH (CPAN wants full paths)
++tool_path() {
++   local t
++   for t in "$@"
++   do
++      t=$(command -v "$t") && { echo "$t"; return 0; }
++   done
++   echo ""
++}
++
++# Same settings as GoboLinux' Perl recipe (MyConfig.pm.in): everything goes
++# into $cpandir, modules into $cpandir/lib/perl5, executables into $cpandir/bin.
++write_config() {
++   [ -f "$cpanconfig" ] && return 0
++   mkdir -p "${cpanconfig%/*}" || Die "Failed to create ${cpanconfig%/*}."
++   local d="$cpandir"
++   cat > "$cpanconfig" << EOF
++# Written by Alien-CPAN (GoboBSD). Delete it to have it written again.
++\$CPAN::Config = {
++  'auto_commit' => q[1],
++  'build_cache' => q[50],
++  'build_dir' => q[$d/.cpan/build],
++  'build_requires_install_policy' => q[yes],
++  'cache_metadata' => q[1],
++  'connect_to_internet_ok' => q[1],
++  'cpan_home' => q[$d/.cpan],
++  'curl' => q[$(tool_path curl)],
++  'dontload_hash' => {  },
++  'ftp_proxy' => q[],
++  'getcwd' => q[cwd],
++  'gzip' => q[$(tool_path gzip)],
++  'histfile' => q[$d/.cpan/histfile],
++  'histsize' => q[100],
++  'http_proxy' => q[],
++  'inactivity_timeout' => q[0],
++  'index_expire' => q[1],
++  'inhibit_startup_message' => q[1],
++  'keep_source_where' => q[$d/.cpan/sources],
++  'make' => q[$(tool_path gmake make)],
++  'make_arg' => q[],
++  'make_install_arg' => q[UNINST=1],
++  'makepl_arg' => q[PREFIX=$d SITELIBEXP=$d/lib/perl5 LIB=$d/lib/perl5 INSTALLMAN1DIR=$d/share/man/man1 INSTALLMAN3DIR=$d/share/man/man3 INSTALLSITEMAN1DIR=$d/share/man/man1 INSTALLSITEMAN3DIR=$d/share/man/man3 INSTALLSCRIPT=$d/bin INSTALLSITESCRIPT=$d/bin INSTALLSITEBIN=$d/bin],
++  'mbuild_arg' => q[],
++  'mbuild_install_arg' => q[--uninst 1],
++  'mbuild_install_build_command' => q[./Build],
++  'mbuildpl_arg' => q[--install-base $d],
++  'no_proxy' => q[],
++  'pager' => q[less],
++  'prerequisites_policy' => q[follow],
++  'pushy_https' => q[0],
++  'scan_cache' => q[atstart],
++  'shell' => q[/bin/bash],
++  'tar' => q[$(tool_path tar)],
++  'term_is_latin' => q[0],
++  'unzip' => q[$(tool_path unzip)],
++  'urllist' => [q[https://www.cpan.org/]],
++  'use_sqlite' => q[0],
++  'wget' => q[$(tool_path wget)],
++  'yaml_module' => q[YAML],
++};
++1;
++__END__
++EOF
++}
+ 
+ install() {
+    module="$1"
+-   #echo "force install $1" | perl -MCPAN -e "shell"
+-   cpan -j "$goboSystem/Aliens/CPAN/.cpan/CPAN//MyConfig.pm" "$1"
+-   Symlink_Aliens "$goboExecutables" "$goboSystem"/Aliens/CPAN/bin
++   write_config
++   # answer every Makefile.PL prompt with its default
++   PERL_MM_USE_DEFAULT=1 PERL_MM_NONINTERACTIVE=1 cpan -j "$cpanconfig" "$module" || exit 1
++   Symlink_Aliens "$goboExecutables" "$cpandir"/bin
+ }
+ 
+ command="$1"
+@@ -65,16 +141,8 @@ case "$command" in
+       [ "$latest" = "$3" ] && exit 1 || exit 0
+       ;;
+    --met|--within-range|--interval)
+-      prog="$2"
+-      lower="$3"
+-      upper="$4"
+       ver=$(getversion "$2")
+-      [ "$ver" ] || exit 1
+-      [ "$(GuessLatest "$ver" "$lower")" = "$lower" ] && exit 1
+-      [ "$upper" ] || exit 0
+-      [ "$(GuessLatest "$ver" "$upper")" = "$upper" ] || exit 1
+-      [ "$ver" = "$upper" ] && exit 1
+-      exit 0
++      In_Version_Range "$3" "$ver" "$4"
+       ;;
+    --have-manager)
+       getversion CPAN > /dev/null 2>&1 || exit 1
+@@ -86,4 +154,3 @@ case "$command" in
+       install "$2"
+       ;;
+ esac # is ridiculous
+-
+diff --git a/bin/Alien-CTAN b/bin/Alien-CTAN
+index 4f7b9b6f..04588fa7 100755
+--- a/bin/Alien-CTAN
++++ b/bin/Alien-CTAN
+@@ -1,4 +1,4 @@
+-#!/bin/sh
++#!/bin/bash
+ # Shell script implementing the Aliens interface for CTAN.
+ # Copyright 2017 Hisham Muhammad. Released under the GNU GPL 2 or later.
+ 
+diff --git a/bin/Alien-LuaRocks b/bin/Alien-LuaRocks
+index 832828b9..ae127e2f 100755
+--- a/bin/Alien-LuaRocks
++++ b/bin/Alien-LuaRocks
+@@ -1,4 +1,4 @@
+-#!/bin/sh
++#!/bin/bash
+ # Shell script implementing the Aliens interface for luarocks.
+ # Copyright 2009 Michael Homer. Released under the GNU GPL 2 or later.
+ 
+diff --git a/bin/Alien-PIP b/bin/Alien-PIP
+index b2ea3fb6..f66d253a 100755
+--- a/bin/Alien-PIP
++++ b/bin/Alien-PIP
+@@ -1,4 +1,4 @@
+-#!/bin/sh
++#!/bin/bash
+ 
+ # Shell script implementing the Aliens interface for PIP 2.x and 3.x.
+ # Packages are installed onto /System/Aliens/PIP/$major.$minor. The Python module search
+@@ -6,42 +6,53 @@
+ #
+ # Copyright 2015-2018 Lucas C. Villa Real based on LuaRocks interface by Michael Homer.
+ # Released under the GNU GPL 2 or later.
++#
++# GoboBSD: bash shebang (FreeBSD's /bin/sh is not bash), 'pip show' instead
++# of parsing 'pip list' (its output format changed), 'packaging' instead of
++# the removed pkg_resources, no GNU-only sed.
+ 
+ . ScriptFunctions
+ Import Alien
+ 
+ getversion() {
+-   local prog=$(echo "$1" | sed 's,\(.*\),\L\1,g')
+-   local proginfo=$($pip list | sed 's,\(.*\),\L\1,g' | grep "^${prog} ")
+-   if [ -z "$proginfo" ]
+-   then exit 1
+-   else echo "$proginfo" | cut -d\( -f2 | cut -d\) -f1
+-   fi
++   # pip show normalizes the name (case, '-', '_', '.') itself
++   $pip show "$1" 2> /dev/null | awk '/^Version:/ { print $2; exit }'
++   [ "${PIPESTATUS[0]}" = 0 ] || exit 1
+ }
+ 
+ getinstallversion() {
+-   prog="$1"
+-   versions=($(python${python_major} - << EOF
+-import json
++   local prog="$1"
++   local versions=($(python${python_major} - "$prog" << 'EOF'
++import json, sys
++from urllib.request import urlopen, Request
+ try:
+-   from urllib2 import urlopen, Request
++   from packaging.version import Version, InvalidVersion
+ except ImportError:
+-   from urllib.request import urlopen, Request
+-from pkg_resources import parse_version 
++   from pip._vendor.packaging.version import Version, InvalidVersion
++
+ def available_versions(prog):
++   # sorted newest to oldest; invalid, yanked and pre-releases left out
+    try:
+-     url = "https://pypi.python.org/pypi/%s/json" %prog
+-     data = json.load(urlopen(Request(url)))
+-     versions = list(data["releases"].keys())
+-     # sort available versions newest to oldest
+-     versions.sort(key=parse_version, reverse=True)
+-     return versions
+-   except:
+-     return ''
+-print("\n".join(available_versions("$prog")))
++      url = "https://pypi.org/pypi/%s/json" % prog
++      data = json.load(urlopen(Request(url, headers={"Accept": "application/json"})))
++   except Exception:
++      return []
++   versions = []
++   for v, files in data.get("releases", {}).items():
++      try:
++         pv = Version(v)
++      except InvalidVersion:
++         continue
++      if pv.is_prerelease or not files or all(f.get("yanked") for f in files):
++         continue
++      versions.append((pv, v))
++   versions.sort(reverse=True)
++   return [v for pv, v in versions]
++
++print("\n".join(available_versions(sys.argv[1])))
+ EOF
+    ))
+-   for V in ${versions[@]}
++   for V in "${versions[@]}"
+    do
+       if In_Version_Range "$2" "$V" "$3"
+       then
+@@ -58,13 +69,13 @@ install() {
+    local srcdir="$goboData/Compile/Sources"
+    local pipprogarg="$prog"
+    [ ! -z "$ver" ] && pipprogarg+="==$ver"
+-   
++
+    if [ ! -d "$target" ]
+    then
+       mkdir -p "$target" || { echo "Failed to create $target."; exit 1; }
+    fi
+-   $pip install --upgrade --prefix=$target --src=$srcdir "$pipprogarg"
+-   
++   $pip install --upgrade --root-user-action=ignore --prefix="$target" --src="$srcdir" "$pipprogarg" || exit 1
++
+    Symlink_Aliens "$goboExecutables" "$goboSystem"/Aliens/PIP/${python_version}/bin
+ }
+ 
+@@ -72,7 +83,7 @@ remove() {
+    local prog="$1"
+ 
+    $pip uninstall "$prog"
+-   
++
+    Cleanup_Aliens
+ }
+ 
+@@ -112,7 +123,7 @@ case "$command" in
+       lower="$3"
+       upper="$4"
+       ver=$(getversion "$2")
+-	  In_Version_Range "$lower" "$ver" "$upper"
++      In_Version_Range "$lower" "$ver" "$upper"
+       ;;
+    --have-manager)
+       which pip${python_major}>/dev/null 2>&1 || exit 1
+diff --git a/bin/Alien-RubyGems b/bin/Alien-RubyGems
+index 02f84449..5d74fc8b 100755
+--- a/bin/Alien-RubyGems
++++ b/bin/Alien-RubyGems
+@@ -1,4 +1,4 @@
+-#!/bin/sh
++#!/bin/bash
+ # Shell script implementing the Aliens interface for RubyGems.
+ # Copyright 2009 Michael Homer. Released under the GNU GPL 2 or later.
+ 
+diff --git a/lib/python3.8/site-packages/Alien.py b/lib/python3.8/site-packages/Alien.py
+index 44b38923..e24c8cc9 100755
+--- a/lib/python3.8/site-packages/Alien.py
++++ b/lib/python3.8/site-packages/Alien.py
+@@ -62,7 +62,7 @@ def havealienmanager(alientype):
+ def getmanagerrule(alientype):
+     p = subprocess.Popen(['Alien-' + alientype, '--get-manager-rule'],
+                          stdout=subprocess.PIPE)
+-    rulestr = p.stdout.read().strip()
++    rulestr = p.stdout.read().decode("utf-8").strip()
+     rule = CheckDependencies.interpret_dependency_line(rulestr)
+     return rule
+ 
+-- 
+2.56.1
+
