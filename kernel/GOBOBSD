@@ -1,0 +1,13 @@
+#
+# GOBOBSD -- GoboBSD kernel for amd64.
+#
+# Starts as GENERIC (the user's host kernel.lkpi is GENERIC too), built from
+# our gobobsd/<rel> source branch = releng/<rel> + the user's linuxkpi 802.11
+# fixes for ath10k (ath10k-lkpi-fixes). Desktop/gaming changes are added
+# below one at a time, each with a comment saying why (see
+# docs/PLAN-kernel-desktop.md once written).
+#
+# Built with KERNCONFDIR=/mnt/tank/GoboBSD/kernel (BuildBase/build_freebsd.sh).
+
+include		GENERIC
+ident		GOBOBSD
