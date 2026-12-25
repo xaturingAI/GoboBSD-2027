@@ -1,0 +1,2 @@
+# Device               Mountpoint  FStype  Options  Dump  Pass
+/dev/gpt/gobobsd-root  /           ufs     rw       1     1

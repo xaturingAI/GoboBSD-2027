@@ -1,0 +1,4 @@
+# loader.conf for GoboBSD test VMs, multi-user (make_vm_image.sh --test m1).
+autoboot_delay="2"
+console="comconsole"
+vfs.root.mountfrom="ufs:/dev/gpt/gobobsd-root"

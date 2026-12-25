@@ -1,0 +1,7 @@
+# loader.conf for the M0 boot test image (BuildBase/make_vm_image.sh).
+# Serial console for bhyve (-l com1,stdio), root on the GPT label made by
+# mkimg, and the boot test script instead of /sbin/init.
+autoboot_delay="2"
+console="comconsole"
+vfs.root.mountfrom="ufs:/dev/gpt/gobobsd-root"
+init_path="/System/Kernel/Boot/gobobsd-boottest"

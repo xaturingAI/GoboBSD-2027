@@ -1,0 +1,5 @@
+# rc.conf for GoboBSD test VMs (BuildBase/make_vm_image.sh --test m1 adds
+# it as /etc/rc.conf only if the tree has none).
+hostname="gobobsd-vm"
+dumpdev="NO"
+sendmail_enable="NONE"

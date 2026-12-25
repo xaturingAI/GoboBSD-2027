@@ -1,0 +1,43 @@
+#!/bin/sh
+#
+# M1 boot test (multi-user): installed as /etc/rc.local in the VM image only.
+# FreeBSD's rc runs it at the end of the boot, before getty starts. It prints
+# BOOTTEST lines to the console, then powers off 20 s later in the
+# background, so the serial log also shows the login prompt and a clean
+# shutdown.
+
+fails=0
+check() {
+	_name=$1; shift
+	if _out=$("$@" 2>&1); then
+		echo "BOOTTEST ok   ${_name}: $(echo "${_out}" | head -n 1)"
+	else
+		echo "BOOTTEST FAIL ${_name}: $(echo "${_out}" | head -n 3 | tr '\n' ' ')"
+		fails=$((fails + 1))
+	fi
+}
+
+echo "=== GOBOBSD BOOTTEST BEGIN (multi-user)"
+check kernel   sysctl -n kern.ident
+check rootrw   sh -c 'mount -p | awk "\$2 == \"/\" { print \$1, \$4 }" | grep -w rw'
+check hostname hostname
+check syslogd  pgrep -l syslogd
+check devd     pgrep -l devd
+check services sh -c 'service -e | wc -l | tr -d " "'
+check tmpclean sh -c 'test -d /tmp && test -w /tmp && echo /tmp writable'
+check bash     bash --version
+check python   python3 -c 'import ssl; print(ssl.OPENSSL_VERSION)'
+check getty    sh -c 'test -x /usr/libexec/getty && echo present'
+echo "=== GOBOBSD BOOTTEST END fails=${fails}"
+
+# Services ordered after rc.local (cron: REQUIRE LOGIN; rc.d/local is
+# BEFORE LOGIN) are checked from the background, once the boot finished.
+(
+	sleep 10
+	fails=0
+	check cron    pgrep -l cron
+	check getty   sh -c 'pgrep -l getty | head -n 1'
+	echo "=== GOBOBSD BOOTTEST LATE fails=${fails}"
+	sleep 10
+	/sbin/shutdown -p now "GoboBSD boot test done" >/dev/null 2>&1
+) </dev/null >/dev/console 2>&1 &
