@@ -94,4 +94,39 @@ index_link() {
 for n in ${PROGS}; do index_link "${ubin}" "${n}" bin; done
 for n in ${LIBS}; do index_link "${ulib}" "${n}" lib; done
 
-echo "Base tools and libraries: copied $(echo ${newbin} ${newlib} | wc -w | tr -d ' '), ${linked} index links made"
+# pkg-config files of base libraries that are in the tree (zlib, OpenSSL,
+# ncurses, bzip2, xz). Base keeps them in usr/libdata/pkgconfig; here they go
+# to Programs/FreeBSD/<rel>/lib/pkgconfig with links in the usr/lib/pkgconfig
+# index (Pkgconf's search path). Left out on purpose: krb5/gssrpc/kadm/kdb,
+# libmagic and libusb, whose headers are in the tree but whose libraries are
+# not; a .pc for them would make configure scripts think they are present.
+PCS="zlib openssl libssl libcrypto bzip2 liblzma
+  ncurses ncursesw tinfo tinfow form formw menu menuw panel panelw"
+pcsrc=${DESTDIR}/usr/libdata/pkgconfig
+pcdir=${lib}/pkgconfig
+upc=${ulib}/pkgconfig
+# (parents ${lib} and ${ulib} were checked above)
+mkdir -p "${pcdir}" "${upc}"
+gobobsd_assert_in_rootdir "${pcdir}"
+gobobsd_assert_in_rootdir "${upc}"
+for p in ${PCS}; do
+	[ -f "${pcsrc}/${p}.pc" ] || { echo "FATAL: ${pcsrc}/${p}.pc missing" >&2; exit 1; }
+	# every -lname must have its dev link in usr/lib
+	for l in $(sed -n 's/^Libs:\(.*\)/\1/p' "${pcsrc}/${p}.pc" | tr ' ' '\n' | sed -n 's/^-l//p'); do
+		[ -e "${ulib}/lib${l}.so" ] || { echo "FATAL: ${p}.pc needs ${ulib}/lib${l}.so" >&2; exit 1; }
+	done
+done
+newpc=0
+for p in ${PCS}; do
+	[ -e "${pcdir}/${p}.pc" ] && continue
+	cp -p "${pcsrc}/${p}.pc" "${pcdir}/${p}.pc"
+	newpc=$((newpc + 1))
+done
+for p in ${PCS}; do
+	_l=${upc}/${p}.pc
+	[ -e "${_l}" ] || [ -L "${_l}" ] && continue
+	ln -s "../../../${BASE}/${BSDREL}/lib/pkgconfig/${p}.pc" "${_l}"
+	linked=$((linked + 1))
+done
+
+echo "Base tools and libraries: copied $(echo ${newbin} ${newlib} | wc -w | tr -d ' ') (+${newpc} .pc), ${linked} index links made"

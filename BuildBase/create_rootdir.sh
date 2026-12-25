@@ -426,6 +426,24 @@ dirlink ${BASE}/${BSDREL}/include usr/include
 
 dirlink ${BASE}/Settings System/Settings
 
+# pkg-config files of base libraries that are in the tree (base keeps them in
+# usr/libdata/pkgconfig). Made after the usr/lib links above, so
+# usr/lib/pkgconfig is a real index dir (recipes link their .pc files into
+# it), not a link to the base's dir. Same list as add_base_tools.sh; krb5,
+# libmagic and libusb are left out (headers in the tree, libraries not).
+PCS="zlib openssl libssl libcrypto bzip2 liblzma
+  ncurses ncursesw tinfo tinfow form formw menu menuw panel panelw"
+mkdir -p ${BASEDIR:?}/${BSDREL}/lib/pkgconfig ${ROOTDIR:?}/usr/lib/pkgconfig
+for p in ${PCS}; do
+  pc=${DESTDIR:?}/usr/libdata/pkgconfig/${p}.pc
+  [ -f "${pc}" ] || { echo "FATAL: ${pc} missing" >&2; exit 1; }
+  for l in $(sed -n 's/^Libs:\(.*\)/\1/p' "${pc}" | tr ' ' '\n' | sed -n 's/^-l//p'); do
+    [ -e "${ROOTDIR:?}/usr/lib/lib${l}.so" ] || { echo "FATAL: ${p}.pc needs usr/lib/lib${l}.so" >&2; exit 1; }
+  done
+  cp -p "${pc}" ${BASEDIR:?}/${BSDREL}/lib/pkgconfig/
+done
+dirlink ${BASE}/${BSDREL}/lib/pkgconfig usr/lib/pkgconfig
+
 tar -cf - -C ${DESTDIR:?}/boot ./boot ./mbr | tar -xpf - -C ${ROOTDIR:?}/boot/
 
 # Add termcap for Ncurses and magic files for file

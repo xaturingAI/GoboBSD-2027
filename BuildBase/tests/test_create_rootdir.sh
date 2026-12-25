@@ -18,15 +18,15 @@ T=${WORK:?}/test
 SETS=${DISTDIR:?}/${RELEASE}
 [ -f "${SETS}/base.txz" ] || { echo "run ./create_scratch.sh fetch first" >&2; exit 1; }
 
-if [ ! -f "${T}/destdir/.extracted-v5" ]; then
+if [ ! -f "${T}/destdir/.extracted-v6" ]; then
 	rm -rf -- "${T:?}/destdir"
 	mkdir -p "${T}/destdir"
 	tar -xf "${SETS}/base.txz" -C "${T}/destdir" \
 		--exclude './usr/lib/debug' --exclude './usr/tests' --exclude './usr/lib32' \
 		./bin ./sbin ./lib ./libexec ./usr/bin ./usr/sbin ./usr/lib \
 		./usr/libexec ./usr/include ./etc ./boot/boot ./boot/mbr \
-		./usr/share/misc ./usr/share/mk ./usr/share/locale/C.UTF-8 ./usr/share/locale/en_US.UTF-8 ./usr/share/certs ./usr/share/man
-	touch "${T}/destdir/.extracted-v5"
+		./usr/share/misc ./usr/share/mk ./usr/share/locale/C.UTF-8 ./usr/share/locale/en_US.UTF-8 ./usr/share/certs ./usr/share/man ./usr/libdata/pkgconfig
+	touch "${T}/destdir/.extracted-v6"
 fi
 
 if [ -e "${T}/rootdir" ]; then
@@ -120,6 +120,18 @@ for n in bin/less bin/tar bin/bsdtar bin/gzip bin/xz bin/zstd bin/bzip2 bin/unzi
 		*) echo "usr/${n} -> $(readlink "${R}/usr/${n}"), expected Programs/FreeBSD"; fail=1 ;;
 	esac
 done
+
+# base .pc files: usr/lib/pkgconfig is a real index dir with links to them
+if [ -L "${R}/usr/lib/pkgconfig" ] || [ ! -d "${R}/usr/lib/pkgconfig" ]; then
+	echo "usr/lib/pkgconfig is not a real dir"; fail=1
+fi
+for p in zlib openssl libssl libcrypto ncursesw liblzma bzip2; do
+	case "$(readlink "${R}/usr/lib/pkgconfig/${p}.pc")" in
+		*/Programs/FreeBSD/*/lib/pkgconfig/${p}.pc) [ -f "${R}/usr/lib/pkgconfig/${p}.pc" ] || { echo "usr/lib/pkgconfig/${p}.pc dangles"; fail=1; } ;;
+		*) echo "usr/lib/pkgconfig/${p}.pc missing or not a base link"; fail=1 ;;
+	esac
+done
+[ ! -e "${R}/usr/lib/pkgconfig/krb5.pc" ] || { echo "krb5.pc should not be in the tree"; fail=1; }
 
 rd=$(LD_LIBRARY_PATH="${B}/lib" "${B}/bin/clang" -print-resource-dir)
 [ "${rd}" = "${B}/lib/clang/${rd##*/}" ] || { echo "clang resource dir is ${rd}"; fail=1; }
