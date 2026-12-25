@@ -1,16 +1,14 @@
 # Next steps — GoboBSD
 
-Last updated: 2026-12-10. Full history: `docs/PROGRESS.md`.
+Last updated: 2026-12-25. Full history: `docs/PROGRESS.md`.
 
-> **2026-12-22 status:** section 2 is DONE (base man pages, locale,
-> CoreUtils 9.12, Mandoc 1.14.6, apropos; 04 now updates unedited
-> settings). Section 3.1 step 1 DONE: PCRE2, Sed, Grep, FindUtils, Gawk,
-> DiffUtils compiled. 3.1 steps 2-3 DONE: Make 4.4.1, Readline 8.3,
-> Bash 5.3.20 (base ncurses and base less kept: add_base_terminal.sh).
-> Bootstrap's bash moved to Bootstrap/1.0/replaced. GoboBSD_Reicpes at
-> 202676c, **2 commits not pushed**. Next: 3.1 step 4 (tar decision).
-> After a reboot, first: `doas zfs mount tank/gobobsd-work`
-> (mountpoint is `/mnt/tank/GoboBSD/work`; the pool has no altroot now).
+> **Status 2026-12-25:** the chroot toolchain is complete and built from
+> recipes, and `/Programs/Bootstrap` is retired (05_retire_bootstrap.sh).
+> Both repos are pushed (GoboBSD-2027 3308a52, GoboBSD_Reicpes ea697da).
+> Next: section 2, a patched base and the GOBOBSD kernel built from source.
+> After a reboot or crash, first: `doas zfs mount tank/gobobsd-work`
+> (mountpoint `/mnt/tank/GoboBSD/work`), then `mount | grep rootdir` to see
+> whether devfs/fdescfs are back.
 
 ## Prompt for the AI (read this first)
 
@@ -20,7 +18,7 @@ You are helping build **GoboBSD**: the GoboLinux filesystem layout and tools
 **FreeBSD 15.1**. Everything you make is for **FreeBSD / GoboBSD, not Linux**:
 use FreeBSD tools and APIs (sysctl, jails, nullfs, rtld, `pkg -r`), never
 `/proc`, Linux namespaces, overlayfs or GNU-only assumptions, unless the GNU
-tool is a GoboBSD recipe or part of the bootstrap.
+tool is a GoboBSD recipe.
 
 **Rules:**
 - Load the `gobobsd` skill and follow its safety rules. This host is the
@@ -39,7 +37,9 @@ tool is a GoboBSD recipe or part of the bootstrap.
 - Verify every tarball (gpgv / published sha256, or a second source such as
   NetBSD pkgsrc distinfo) and use `file_sha` (sha256) in recipes.
 - A recipe revision (`2.56.1-r1`) installs into the SAME `/Programs/X/2.56.1`.
-  Never `RemoveProgram` the "old" version after compiling a revision.
+  Never `RemoveProgram` the "old" version after compiling a revision, and
+  never rebuild CoreUtils in place (see 3.2).
+- Big trial builds go in `work/test/`, never `/tmp` (8G RAM tmpfs).
 - Log every step in `docs/PROGRESS.md`.
 
 **Design decisions (user):**
@@ -49,9 +49,13 @@ tool is a GoboBSD recipe or part of the bootstrap.
   plus `libexec/gnubin` with the plain names, put first in PATH by the
   recipe's `Resources/Environment`. Name clashes with base get renamed like
   FreeBSD ports do (`stat` -> `gnustat`, because base has `gstat(8)`).
-- No unionfs: Compile installs without the union sandbox for now; the real
-  sandbox will be a jail/nullfs Runner (`docs/PLAN-runner-recipes.md`).
-- apropos/whatis via a Mandoc recipe built with `READ_ALLOWED_PATH=/Programs`.
+- No unionfs: Compile installs without the union sandbox, with an index-leak
+  check (Compile patch 0005); the real sandbox will be a jail/nullfs Runner
+  (`docs/PLAN-runner-recipes.md`).
+- Desktop: KDE Plasma 6 default on a ramdisk live ISO; Sway, Hyprland, niri,
+  i3 in the installer; one build profile per variant (`docs/PLAN-desktop.md`).
+- Kernel: built from source with the user's ath10k linuxkpi fixes, plus
+  ntsync, winesud and an ath10k module; tuned for desktop and gaming.
 
 ---
 
@@ -59,174 +63,66 @@ tool is a GoboBSD recipe or part of the bootstrap.
 
 | Area | State |
 |---|---|
-| Base | FreeBSD 15.1 base in `/Programs/FreeBSD/15.1`, GoboLinux layout, Bootstrap toolset `/Programs/Bootstrap/1.0` (GNU tools, perl 5.44, python 3.15, pip) |
-| Toolkit | Scripts + Compile `git-20261209` installed (Scripts patches 0001-0008, Compile 0001-0004). Old `git-20261208` removed |
-| Compile | Works end to end: download, verify, build, install (no sandbox), SymlinkProgram, dependencies (Curl built as Git's dependency) |
-| Recipes in chroot | Hello 2.12.3, Curl 8.24.0, Git 2.56.1-r1 (with man pages) |
-| git | `git clone https://...` works; Compile's GenBuildInformation no longer says `git: command not found` |
-| Aliens | PIP3 and CPAN work (`PIP3:tabulate`, `CPAN:Try::Tiny`, meson via PIP3), `/System/Aliens`, `--met` checks |
-| man | FreeBSD `man` + `mandoc` in the tree; `man git`, `git help log` work; bashrc no longer aliases `man` to the missing pinfo |
-| GoboBSD_Reicpes | Commits a4ede2c (Hello, Curl, Git) and 7f53d18 (Git r1) — **not pushed yet** |
+| Base | FreeBSD 15.1-RELEASE (unpatched base.txz) in `/Programs/FreeBSD/15.1`, base tools/libs/man pages/locale/.pc files kept for good |
+| Toolkit | Scripts git-20261224 (patches 0001-0014), Compile git-20261224 (0001-0005, index-leak check) |
+| GNU userland | CoreUtils, Sed, Grep, FindUtils, Gawk, DiffUtils, Make, Bash, Readline, M4, Autoconf, Automake, LibTool, Help2Man, Pkgconf, Wget |
+| Admin | Sudo 1.9.17p2, Doas 6.4 |
+| Languages + Aliens | Perl (CPAN), Python 3.15 (PIP), Lua + LuaRocks, Rust (Cargo), Node (NPM), Ruby (RubyGems), Golang (Go), Nim (Nimble) |
+| Other recipes | Curl, Git, PCRE2, LibFFI, SQLite, YAML, Mandoc, Hello |
+| Bootstrap | Retired; disable with `DisableProgram Bootstrap 1.0`, remove once nothing misses it |
 
-Ready but not run yet (section 2):
-- `create_rootdir.sh`: base man pages, `login.conf.db`, man tools (test PASS).
-- `BuildBase/add_base_manpages.sh`: base man pages for the existing chroot.
-- Recipes in `work/recipes-seed`: **CoreUtils 9.12**, **Mandoc 1.14.6**.
+## 2. Now: patched base + GOBOBSD kernel from source
 
-Known problems these commands fix:
-- `man ls`, `man cat` ...: "No manual entry" (no base man pages in the tree).
-- Garbled `’` in man pages: no `/etc/login.conf.db`, so `su -l` never sets
-  `LANG=C.UTF-8`.
-- `apropos` finds nothing: FreeBSD's makewhatis skips the `/usr/share/man`
-  links into `/Programs` ("outside base directory").
+Source: our own clone in `work/upstream/freebsd-src` (`releng/15.1` plus the
+user's 2 ath10k linuxkpi commits from `/home/nohearth/src/freebsd-src`
+branch `ath10k-lkpi-fixes`, fetched read-only). The user's tree is never
+built in or checked out. Objects go to `work/obj` (MAKEOBJDIRPREFIX), never
+`/usr/obj`; host `/etc/src.conf` and `/etc/make.conf` are not read.
 
----
+1. `buildworld` (keep lib32: 32-bit Wine/Steam) -> `installworld` +
+   `distribution` with `DESTDIR=work/scratch-<patchlevel>` (user, doas).
+2. Refresh the tree's `/Programs/FreeBSD/15.1` from the patched base
+   (script to write; today only create_rootdir/add_base_* copy from DESTDIR).
+3. `kernel/GOBOBSD` (include GENERIC + desktop/gaming options) ->
+   `buildkernel` -> `installkernel DESTDIR=...`.
+4. Kmods: ntsync, winesud (`/home/nohearth/Projects/Hearth/kmod`), ath10k
+   (pick the variant from `/home/nohearth/laptop-fixes/networking/docs.txt`).
+   Load-tested only in bhyve (ath10k needs real hardware: live ISO only).
+5. Desktop/gaming tuning: loader.conf/sysctl.conf defaults for the ISO
+   (scheduler, HZ, audio latency, shm, mac_priority/realtime, drm, etc.),
+   written as a decision note with sources first.
 
-## 2. Commands to run now (in this order)
+Long-term: `BuildBase/check_freebsd_updates.sh` reports when releng/15.1 has
+a new patch level (or a new release branch appears) compared with the
+version the tree was built from, so base and kernel get rebuilt.
 
-### 2.1 Push the recipes (host)
-```
-doas zfs snapshot tank/gobobsd-work@before-coreutils-20261210
-cd /mnt/tank/GoboBSD/work
-doas cp -p scratch/etc/login.conf.db rootdir/etc/
-cd /mnt/tank/GoboBSD/BuildBase
-doas sh add_base_manpages.sh
-cd /mnt/tank/GoboBSD/work
-doas cp -R recipes-seed/CoreUtils rootdir/Data/Compile/Recipes/
-doas cp -R recipes-seed/Mandoc rootdir/Data/Compile/Recipes/
-doas cp distfiles/recipes/mandoc-1.14.6.tar.gz rootdir/Data/Compile/Archives/
-add_base_manpages.sh prints the ROOTDIR it uses first; it should be /mnt/tank/GoboBSD/work/rootdir. It should end with about 11,184 pages linked.
+## 3. After that
 
-
-! git -C /mnt/tank/GoboBSD/work/upstream/GoboBSD_Reicpes push origin master
-```
-(Or in a normal terminal without the `! `.)
-
-### 2.2 Snapshot (host)
-```
-doas zfs snapshot tank/gobobsd-work@before-coreutils-20261210
-```
-
-### 2.3 Locale and base man pages (host)
-```
-cd /mnt/tank/GoboBSD/work
-doas cp -p scratch/etc/login.conf.db rootdir/etc/
-cd /mnt/tank/GoboBSD/BuildBase
-doas sh add_base_manpages.sh
-
-locale | head -2
-echo 'export MANPATH=":/Programs/Bootstrap/1.0/share/man"' >> /Programs/Bootstrap/1.0/Resources/Environment
-rm -f /System/Environment/Cache
-Compile --batch CoreUtils 2>&1 | tee /Data/Variable/tmp/coreutils.log
-Compile --batch Mandoc 2>&1 | tee /Data/Variable/tmp/mandoc.log
-exec bash -l
-type ls stat makewhatis
-man ls | head -5
-man gmake | head -3
-makewhatis /usr/share/man
-apropos git | head -3
-```
-`add_base_manpages.sh` prints the paths it uses first: ROOTDIR must be
-`/mnt/tank/GoboBSD/work/rootdir`. It should end with
-"Base manual pages: ~11184 linked".
-
-### 2.4 Copy the new recipes and the mandoc tarball (host)
-```
-cd /mnt/tank/GoboBSD/work
-doas cp -R recipes-seed/CoreUtils rootdir/Data/Compile/Recipes/
-doas cp -R recipes-seed/Mandoc rootdir/Data/Compile/Recipes/
-doas cp distfiles/recipes/mandoc-1.14.6.tar.gz rootdir/Data/Compile/Archives/
-```
-(coreutils-9.12.tar.xz is already in Archives from the bootstrap.)
-
-### 2.5 Re-enter the chroot (host)
-Leave the chroot shell first (`exit`), so `su -l` reads login.conf.db:
-```
-cd /mnt/tank/GoboBSD/BuildBase
-doas sh enter_chroot.sh
-```
-
-### 2.6 In the chroot
-Check the locale (must show `LANG=C.UTF-8`):
-```
-locale | head -2
-```
-Bootstrap's man pages (GNU tools) in the man path:
-```
-echo 'export MANPATH=":/Programs/Bootstrap/1.0/share/man"' >> /Programs/Bootstrap/1.0/Resources/Environment
-rm -f /System/Environment/Cache
-```
-Build the two recipes:
-```
-Compile --batch CoreUtils 2>&1 | tee /Data/Variable/tmp/coreutils.log
-Compile --batch Mandoc 2>&1 | tee /Data/Variable/tmp/mandoc.log
-exec bash -l
-```
-SymlinkProgram will report conflicts for Mandoc's apropos/whatis/makewhatis/
-mandoc in /usr/bin and keep FreeBSD's links: expected (PATH picks Mandoc's).
-
-### 2.7 Check (in the chroot)
-```
-type ls stat makewhatis
-ls --version | head -1
-/usr/bin/ls -d /
-man ls | head -5
-man gmake | head -3
-makewhatis /usr/share/man
-apropos git | head -3
-```
-Expected:
-- `ls`, `stat` -> `/Programs/CoreUtils/Current/libexec/gnubin/...`
-- `makewhatis` -> `/Programs/Mandoc/Current/bin/makewhatis`
-- `ls --version` says GNU coreutils 9.12; `/usr/bin/ls` is still FreeBSD's.
-- `man ls` shows FreeBSD's ls(1) page, no garbled characters.
-- `apropos git` lists git pages.
-
-If anything fails: say "check the log" (logs in `/Data/Variable/tmp/`).
-
-### 2.8 After it works (AI)
-- Commit CoreUtils/9.12 and Mandoc/1.14.6 to GoboBSD_Reicpes; user pushes.
-- Make step 04 replace the live `/Programs/Scripts/Settings/bashrc` when its
-  default changes (`UpdateSettings --auto` kept the old one).
-- Move the Bootstrap MANPATH into 04 for good (already in
-  `04_install_toolkit.sh`; the `echo >>` above is only for this chroot).
-
----
-
-## 3. Next steps after CoreUtils
-
-### 3.1 Replace Bootstrap with real recipes (gnubin pattern)
-In this order, each verified and compiled in the chroot:
-1. Sed, Grep, FindUtils, Gawk, DiffUtils (the GNU text tools Scripts need)
-2. Make (GNU make as `gmake` + gnubin `make`; BSD `make` stays bmake)
-3. Bash, Readline, NCurses (check base libncursesw first), Less
-4. Tar/Gzip/Xz (decide: base bsdtar vs GNU tar for Compile's unpacking)
-5. Perl and Python as real recipes (then the Alien wiring moves from step 04
-   into their recipes, as on GoboLinux: site.py patch, PERL5LIB, MyConfig.pm)
-6. Autotools, Libtool, M4, Pkgconf (build tools)
-Then point `/usr/bin/{bash,python3,real_install}` at the recipes and retire
-`/Programs/Bootstrap`.
+### 3.1 Console live ISO in bhyve (Phase 5, minimal)
+First proof that the tree boots: loader, ramdisk root, BSD init + rc,
+`/usr` index at boot. `makefs -t cd9660` + EFI/BIOS. Needs `edk2-bhyve`
+on the host (user installs).
 
 ### 3.2 Compile / Scripts follow-ups
-- No sandbox yet: files a `make install` writes outside `/Programs/<Name>`
-  aren't caught. Add a before/after check (file list or `find -newer`) until
-  the jail Runner exists.
+- A same-version CoreUtils rebuild breaks: Compile moves the version dir to
+  `-safelinking`, configure's MKDIR_P/INSTALL point into it, and the restore in
+  Scripts `Functions/GoboLinux` calls mkdir/cp/rm that resolve to the
+  missing gnubin. Fix: restore with `/bin` tools; pin MKDIR_P in the recipe.
+- Chroot `Data/Compile/Recipes` has an outdated Node recipe (the repo is right).
+- krb5, libmagic, libusb: headers in the tree, libraries not (no .pc on purpose).
 - `exit_chroot.sh` / `remove_rootdir.sh`: verify they catch a leftover
-  SandboxInstall nullfs mount (`gobobsd_mounts_under`).
-- SymlinkProgram makes absolute links inside the chroot; check the
-  relative-links option before building the ISO.
-- Periodic `makewhatis` (FreeBSD's weekly 320.whatis uses base makewhatis):
-  point it at Mandoc's later.
-- Aliens still untested: RubyGems, LuaRocks, Cabal, CTAN (need Ruby, Lua,
-  GHC, TeX recipes first).
+  SandboxInstall nullfs mount.
+- SymlinkProgram makes absolute links; check the relative option before the ISO.
+- Aliens still untested: Cabal, CTAN (need GHC, TeX).
 
-### 3.3 Later (only once the base system is complete)
-- jail + nullfs Runner (sandboxed installs), binary packages, pkg fallback.
-- Boot it: kernel config, live ISO (`makefs -t cd9660`, EFI + BIOS), test in bhyve.
-- ZFS installer (bhyve only).
-- Desktop: KDE Plasma 6, Nvidia 580, Wine / proton-cachyos, Lib32.
-- The user's kmods (ntsync, winesud, Wi-Fi ath10k), tested in bhyve.
-See `docs/PLAN-runner-recipes.md` and the gobobsd skill's roadmap.
+### 3.3 Package source decision before KDE (Phase 3)
+Qt6/Mesa/Wayland/drm-kmod/KDE are hundreds of programs. Decision note +
+experiment with ~5 real packages: recipes only vs pkg fallback
+(`docs/PLAN-runner-recipes.md`, roadmap Phase 3). The user decides.
+
+### 3.4 Later
+Desktop profiles (KDE first), ZFS installer (bhyve only), jail/nullfs
+Runner, GoboHide, Dinit.
 
 ---
 
@@ -246,3 +142,6 @@ See `docs/PLAN-runner-recipes.md` and the gobobsd skill's roadmap.
   new recipes in with `doas cp -R`).
 - Verified tarballs: `work/distfiles/recipes/`, keys in `work/distfiles/keys/`
   and `work/distfiles/gnu-keyring.gpg`.
+- The guard hook flags shell text that mentions host paths (even in commit
+  messages or log lines): write such text with the edit tools and use
+  `git commit -F <file>`.
